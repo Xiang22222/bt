@@ -1,0 +1,78 @@
+\chapter*{Nomenclature}
+
+\begin{tabbing}
+123456789012345678 \= \kill
+\textbf{Symbol} \> \textbf{Description}\\
+\\
+\textbf{Biomechanical and optimal-control variables} \> \\
+$q$ \> Generalized coordinates of the musculoskeletal model\\
+$\dot{q}$ \> Time derivative of the generalized coordinates\\
+$\mathbf{x}$ \> State vector of the optimal-control problem\\
+$\dot{\mathbf{x}}$ \> Time derivative of the state vector\\
+$\mathbf{u}$ \> Control vector, including muscle excitations and torque-actuator controls\\
+$\mathbf{s}$ \> Muscle contraction-related state variables\\
+$\mathbf{a}$ \> Muscle activation state variables\\
+$M$ \> Normalized generalized joint moments\\
+$M_{\mathrm{ankle}}$ \> Normalized ankle joint moments\\
+$F$ \> Ground-reaction-force feature vector\\
+$F_x,F_y,F_z$ \> Ground-reaction-force components in three spatial directions\\
+$F_{\mathrm{hor}}$ \> Horizontal ground-reaction-force magnitude, $\sqrt{F_x^2+F_z^2}$\\
+$T$ \> Movement duration\\
+$N$ \> Number of collocation nodes in the optimal-control problem\\
+$N_c$ \> Number of points in an evaluated gait curve\\
+$g$ \> Gravitational acceleration\\
+\\
+\textbf{Objective functions and constraints} \> \\
+$J$ \> Total optimal-control objective function\\
+$J_{\mathrm{baseline}}$ \> Baseline objective without learned prior\\
+$J_{\mathrm{act}}$ \> Muscle activation effort objective term\\
+$J_{\mathrm{tor}}$ \> Torque-actuator effort objective term\\
+$J_{\mathrm{VAE}}$ \> VAE reconstruction-error prior term\\
+$w_{\mathrm{VAE}}$ \> Weight of the VAE prior in the OCP objective\\
+$\mathbf{f}$ \> Musculoskeletal dynamics constraints\\
+$\mathbf{c}$ \> Additional task, periodicity, and symmetry constraints\\
+\\
+\textbf{VAE and machine-learning variables} \> \\
+$x$ \> Unstandardized VAE input vector\\
+$\tilde{x}$ \> Standardized VAE input vector\\
+$\hat{x}$ \> VAE reconstruction of the input vector\\
+$x_i$ \> Feature $i$ of an input vector\\
+$D$ \> Dimension of the VAE input vector\\
+$z$ \> Latent vector of the VAE\\
+$d$ \> Latent-space dimension\\
+$\epsilon$ \> Standard Gaussian noise used in VAE reparameterization\\
+$\mu_i$ \> Training-set mean of feature $i$ used for standardization\\
+$\alpha_i$ \> Training-set standard deviation of feature $i$ used for standardization\\
+$\mu_{\phi}$ \> Encoder mean function with parameters $\phi$\\
+$\sigma_{\phi}^{2}$ \> Encoder variance function with parameters $\phi$\\
+$\mu_{\theta}$ \> Decoder reconstruction mean with parameters $\theta$\\
+$\sigma_{\theta}^{2}$ \> Decoder reconstruction variance with parameters $\theta$\\
+$\phi$ \> Trainable encoder parameters\\
+$\theta$ \> Trainable decoder parameters\\
+$\mathcal{L}_{\mathrm{VAE}}$ \> VAE training loss\\
+$\mathcal{L}_{\mathrm{rec}}$ \> Reconstruction part of the VAE loss\\
+$\mathcal{L}_{\mathrm{rec}}^{\mathrm{MSE}}$ \> Manually scaled mean-squared reconstruction loss\\
+$\mathcal{L}_{\mathrm{rec}}^{\mathrm{NLL}}$ \> Negative-log-likelihood reconstruction loss\\
+$D_{\mathrm{KL}}$ \> Kullback--Leibler divergence\\
+$\beta$ \> Weight of the KL-divergence term\\
+$s_i$ \> Manual reconstruction scale factor for feature $i$\\
+$r(\tilde{x})$ \> VAE reconstruction-based penalty for one standardized input vector\\
+\\
+\textbf{Evaluation metrics} \> \\
+$y_j$ \> Simulated gait-curve value at point $j$\\
+$y_j^{\mathrm{ref}}$ \> Reference gait-curve value at point $j$\\
+$\bar{y}$ \> Mean value of the simulated gait curve\\
+$\bar{y}^{\mathrm{ref}}$ \> Mean value of the reference gait curve\\
+$\mathrm{MAE}$ \> Mean absolute error\\
+$R$ \> Pearson correlation coefficient\\
+\\
+\textbf{Abbreviations} \> \\
+DOF \> Degree of freedom\\
+GRF \> Ground-reaction force\\
+KL \> Kullback--Leibler\\
+MAE \> Mean absolute error\\
+MSE \> Mean-squared error\\
+NLL \> Negative log likelihood\\
+OCP \> Optimal-control problem\\
+VAE \> Variational autoencoder\\
+\end{tabbing}

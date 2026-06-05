@@ -1,0 +1,233 @@
+%!PS-Adobe-3.0 EPSF-3.0
+%%Creator: (ImageMagick)
+%%Title: (lb.eps2)
+%%CreationDate: (Tue Apr 11 21:19:49 2000)
+%%BoundingBox: 0 0 711 505
+%%LanguageLevel: 2
+%%Pages: 0
+%%EndComments
+
+%%BeginDefaults
+%%PageOrientation: Portrait
+%%EndDefaults
+
+%%BeginProlog
+%
+% Display a color image.  The image is displayed in color on
+% Postscript viewers or printers that support color, otherwise
+% it is displayed as grayscale.
+%
+/buffer 512 string def
+/pixel_stream currentfile /ASCII85Decode filter def
+
+/DirectClassImage
+{
+  %
+  % Display a DirectClass image.
+  %
+  colorspace 0 eq
+  {
+    /DeviceRGB setcolorspace
+    <<
+      /ImageType 1
+      /Width columns
+      /Height rows
+      /BitsPerComponent 8
+      /Decode [0 1 0 1 0 1]
+      /ImageMatrix [columns 0 0 rows neg 0 rows]
+      compression 0 gt
+      { /DataSource pixel_stream }
+      { /DataSource pixel_stream /RunLengthDecode filter } ifelse
+    >> image
+  }
+  {
+    /DeviceCMYK setcolorspace
+    <<
+      /ImageType 1
+      /Width columns
+      /Height rows
+      /BitsPerComponent 8
+      /Decode [0 1 0 1 0 1 0 1]
+      /ImageMatrix [columns 0 0 rows neg 0 rows]
+      compression 0 gt
+      { /DataSource pixel_stream }
+      { /DataSource pixel_stream /RunLengthDecode filter } ifelse
+    >> image
+  } ifelse
+} bind def
+
+/PseudoClassImage
+{
+  %
+  % Display a PseudoClass image.
+  %
+  % Parameters:
+  %   colors: number of colors in the colormap.
+  %
+  currentfile buffer readline pop
+  token pop /colors exch def pop
+  colors 0 eq
+  {
+    %
+    % Image is grayscale.
+    %
+    /DeviceGray setcolorspace
+    <<
+      /ImageType 1
+      /Width columns
+      /Height rows
+      /BitsPerComponent 1
+      /Decode [0 1]
+      /ImageMatrix [columns 0 0 rows neg 0 rows]
+      compression 0 gt
+      { /DataSource pixel_stream }
+      {
+        /DataSource pixel_stream
+        <<
+           /K -1
+           /Columns columns
+           /Rows rows
+        >> /CCITTFaxDecode filter
+      } ifelse
+    >> image
+  }
+  {
+    %
+    % Parameters:
+    %   colormap: red, green, blue color packets.
+    %
+    /colormap colors 3 mul string def
+    currentfile colormap readhexstring pop pop
+    [ /Indexed /DeviceRGB colors 1 sub colormap ] setcolorspace
+    <<
+      /ImageType 1
+      /Width columns
+      /Height rows
+      /BitsPerComponent 8
+      /Decode [0 255]
+      /ImageMatrix [columns 0 0 rows neg 0 rows]
+      compression 0 gt
+      { /DataSource pixel_stream }
+      { /DataSource pixel_stream /RunLengthDecode filter } ifelse
+    >> image
+  } ifelse
+} bind def
+
+/DisplayImage
+{
+  %
+  % Display a DirectClass or PseudoClass image.
+  %
+  % Parameters:
+  %   x & y translation.
+  %   x & y scale.
+  %   label pointsize.
+  %   image label.
+  %   image columns & rows.
+  %   class: 0-DirectClass or 1-PseudoClass.
+  %   colorspace: 0-RGB or 1-CMYK.
+  %   compression: 0-RunlengthEncodedCompression or 1-NoCompression.
+  %   hex color packets.
+  %
+  gsave
+  currentfile buffer readline pop
+  token pop /x exch def
+  token pop /y exch def pop
+  x y translate
+  currentfile buffer readline pop
+  token pop /x exch def
+  token pop /y exch def pop
+  currentfile buffer readline pop
+  token pop /pointsize exch def pop
+  /Helvetica findfont pointsize scalefont setfont
+  x y scale
+  currentfile buffer readline pop
+  token pop /columns exch def
+  token pop /rows exch def pop
+  currentfile buffer readline pop
+  token pop /class exch def pop
+  currentfile buffer readline pop
+  token pop /colorspace exch def pop
+  currentfile buffer readline pop
+  token pop /compression exch def pop
+  class 0 gt { PseudoClassImage } { DirectClassImage } ifelse
+  grestore
+} bind def
+%%EndProlog
+%%Page:  1 1
+%%PageBoundingBox: 0 0 711 505
+userdict begin
+%%BeginData:
+DisplayImage
+0 0
+711.910112 506.426966
+12
+880 626
+1
+0
+0
+0
+4)cMIH?i*+=B<HmA"RA2)CTYD3MH.,>B7/4>9*Mt50\NUp](9ns*t(Js7cQns8LpUs*s^Vs8
+QOP4,A]KO8o6phu'$p"oWmIGM#-.s8W,ts53Ve^\C+o]c$eKVZ4F.n;-DdIii1fJ'"&P/K,V*
+Ig;hL+7J+cGON$?r[[=$0)pt3rkSd<s7cQNs1\7-hs@6<^]$H]-h(B7U7:<Ns84-4?iU/@htB
+unJgs""s1eU#NkbATJ([Q@J,fL:&+TLC.<A5UBRdess$MA@b$<9jNo\!jK$_2_s3$0G:<Hha:
+9].rs7boF\mN5Lk!M@^hiIg)G#X[Wq\Al*$nqY@ZDCRArs4Y"m&=a2r^FT9s*sM3AP5i!Du]k
+6Or+(^+TMH`s8Ke5AP"!D-<:)M?HSE1Drh&bn\P8*nlD/VVuQesfhqeKb*;r+rra/3<L#6'hu
+EDklf8$FAP58fs8W,6p/J6Us6]j`fCB<TV'!Iequ58HJ,b#upXT<"Pp-!U$fk[8s8Dutf4AdI
+rUp-`IZ?X(CsW.\9ip.q/M@57r-jt]<O.?$AO"#smuRL,g].6L.qsM/(VftL].7Srp\mD<8+s
+[)r];WGJ,fQKfiqYWs4=IS\,XV%b1anUrnmVOfiod&qu?Z^Xce24s8O1Uq^ZEj8;.$CJ+cpn5
+MuLCs8W*%'.[gEs6oBjrKXcD^\/'0+8[QsJ,a`-Ir3WIr[b1'FMB35ItSRFQ+=U'_>F)Dfiou
+arr;s''79cRrr9n/&,Qn;pUuis+8bh_j*m?hrr7J_hdpUl0CSf8fDdoA?`OHm^<414g4+V@s8
++;Gfc>RWa8@mL>H<5mqYpK_qu6Tns6kI7V;VPIrWk%QO7l*@_u9Pbs($WRqu=G)qsXRXr*/'.
+s52T"IS+PXpd+<9TSVp.a*9kaj7&\qn%ZTQJ&3G6?PgGs`IGUXl_T5`s%@i=AMP?#DuZX]YWg
+pdAF(VOs5ZJ"CfC3[P'u_os0(1M5ab<<O+4B8p\s(EhY6d%htR*,_tm..]Y/JIpA99Q^:sW]$
+h*KCH[kei\+q<(qgVAugY;2sq[L<LSGh6dfuNjc-bfV-[u5J/[D2Y#B$[fObf3sFbV-H?%D,G
+h6)T0a#[cH'DK59/RG'IEiVZ;o/cWQ>g]'jVIK$g-hELu>"u'QafCo4nII(#S%>Xqt0H2t*Xh
+X!ALB$/qp\hT##cqEka05O:s*"+Kh0o=s^1@3ARrA!M.OmYms0oG#DtMMc_%H]YO8A=/Y8]P:
+!obCJ+sJ0FhUD25[Yi_<pl=6\h\FBRc[FR&82\6pn,9VKK`*e+NfN^J0/l*+ZB@FqrdoW<(]/
+&&:[NqtD7%%Wqe`1X*W+T0s*LD,F=j?hr*)hkrnlBs(__2B?GfG"&KfdSDhc^,oDS.@F`!u7^
+AdS0s7V97hdF?9E++,tZBAqV98N(ns7g$,deignLi;B>fQZ(CT@;]^L6o-2Itmu30CNa1`%At
+%)I8'SSX@</G.bOXd2DgurOoZ:DdflujoLN^K&=IS[(>`+X,:9Ps7,m]rO8>tBmmsEoGV)O*e
+OnS?R%f8$pWJ5No"qVL)OG!p'`Y'na;aP)unTPD[-\-^[LrP)I,//j[/RH6l9WXp.uco:W!T*
+rX`DnCc&[<pAadi(h'8ip/4Z.-epVH?,usVa4J'AnAFSjpgNtqg]'>k6&3MNrkf87JoW-K[m?
+BhACt]j#Ki@9nCVQH$ifgJmBH@s\VGXkPb3b?oFPirrU%(K+/\N$hnou.qfj5hl=>8rs5WLc2
+s`69qYiRcL;SJj/\HLd(k%BnnI.Wgg^tWH$pGT/3G\X'1U;6V8,pekloXd6+cl=6Fq6IeA)"n
+0\3t\4#OV(2oYV)"0`##NHF=Z)#5VZK)>li4@JQG`g\nc=nDC@STb7b3^C2l_lp%u5"@p).5e
+kNrd2rc]%KFhN:$t4>EJEdfqsLW%nU*</,iOOH2=L#4[-J1plf,CWgC,r(Ur2X")ZRHSVXVZb
+X2H^**WqUgGGOjM-&?r1YZ[P]QRYVfq2cd/1+5523l(dGq]i2,s)$"l#?J`j?iBH^@>5aR]s]
+$NN\,\XnCqYe8+mmONAa$$gC-;HE5V't[_DY/De2n,(q8Qc-[kE8%4f@NqX*3lHf;`os,W4Q9
+03Z+M)<-1s/QPdP4fjppTWE9Njd^(5P;aJFrBT>iJ5bZs5Ma:mC2N`r?0BR=[u2@+#!gha<Z8
+Q.3B>AFh*PZWP'KFcSWe@L\Xh%s6E?6^NaQ9IeVMaqFj!.,23Y.V><L(VUB%*%IsJ5a!:!FXg
+%i2O*:/igW9cd[eW<ur"(L\,?k\lL)])ia2cVFpV\c2l<Q=Bs29(Z_dui$qCV18hNr?%5`<H"
++0Y.UcfC6QLmgm^18fjI"q2WHf7.*$+Oa$K)nq\J[1"a@^\Q9J?i0JRGPrd2(i25A0S46#8VI
+-DV]QnDiNd\^dL;Fms&<WE[si68WNEpVB\G0XN[(-8k4?gf0dPb'_eL#SLY.WYTDrh6']L]/#
+W*S99g6KN`6a5\Fh/Uma5Hc`R/bQP@9h+E]1K?:8HVf,p%]X*Hh_%H:&dra:%,M1nPD%/7L[i
+>0.QGL^)QD<(&tBZA`,Ct5/H:MiQ7FKWr9+*rkH^9p%h1"64=ceIFnJhU^-G&WUKl^7E>H+lm
+V'Rm65WA?\si\s8VcjrfWh;+CNV+O(ce,IfKH%s6K"NrsYIbK\u$pp\p:3:W7h(`s8kUQGJ1X
+Us*0ZNpS'6Y3CFj^Xs_pZ>Y&)o!@;kK?i7YMhE+.fWY!K0LU:V6psF26ps\&cP'Q-1&o,tTYg
+`t`N]nr5lEQrO+7/gG>S=SO)?esPT4_P2Fo@unbnE,MNgCss8U"lG#X7ss25ac<4k`8atG9!m
+?N;'s-Q8E(mMB,rl/LjG!YWLpaES5h.OdCfQ9SqDZ@9%X2A@J1Uqr5nIT-"jo>*"4sTgjno*E
+LO;EE$"j2pnna*5C2@oi#2Ae,5M=MuXq"p9uCfk3Er'Fj0J+oU$K7En5+TK480E(!o<@.[^$U
+f@Yr9jU&fDkb=s8VuNFoVF?h0qTgL]<G8s8W#!0AkhaPQ1U[p[i.%rYO,bSbL`A'L2WtYQ+XN
+jQ&9!&KLrP\Pa10^OuG;s8VkLs,L<A?2sHbpI>glp&6fJs+\#^rZXSms*t'PmlRHIs8W-!g].
+;Ms8W)uru2LKs8W&trkJJ_s8V\tG[LLNs8W-!qu?]qs8W)unc/Vq:-r=(J,bcWDrCYns8)c@_
+cQg:s8W-!s0BE>p](6mnc/Xhp&G'F;8<._rVu]MX'bo,s8VsGs8W,r.R3t5j1k9eq^OhFs8Vi
+ns8S&H?OQ^[s0_Css8W-!pqQjD,%O4c51f#GRNLhCI(/e#Ik.AqnR)<m^\oT=f!mBa;W_4+kV
+)htGl+7m/:;0+'0J.e`(0k,>PI^!RfEEfs4LYls8RoTs8W,i\Ya@rrr<#ps8W*2s8W-!jh?3rc
+%#cns'L9Ur-gm1s8W#+*>i/`s8W-!s85Ces8W+bj.cSRs8W-!s8U."s.,URZ-h5"frfL6P>(=
+bG3J:7G!:(bs8W-!s8W-!s8W,o?iU0$,+no8s,[3[&J5Te&J=g<cINjAARQ=4L,,]=:rrd(1F
+f7m'WgCt,RfhEW<uBP1t,F@C$C<J<7C\"\X)P9.@uM/E`5>s1RV10B^5o%ql(snFIT0(p@\Ic
+KaZN-j'"G7EW?$d,Iu\o;BrHdOW))9M!rri4&S..BHu1P(-(hu/20mm/M/S-0(3&rrbH3o1jb
+hJ?$"bho0\rga77Ra$Y5DGYe'.\2D-TMs%+fJ'YB07>PJ'Ar1h]7+-<[-1f`6/.Xj^MB"q^IU
+_<[/;c9q:9%WOGg7.&tkIX\["VDm(d^<pc:&](=L6\QD[&d01rl')d9N)\FIBcI^<lJ09(acm
+L67s*@KYhC>9f54g$kQi((f:kW&J5Te&J5Tes->oN<MG.^Ebn8d-="lcBqY4XJ![Q1FaT._s8
+N&o7Ro7E5"'YNHTX+;E]+`cbQ[k%1d*\TraGC/s2\:TLWs^MqCWbWaku!q:O\"'?g6h's7QCt
+5HAp@J,3JSnc-YoH_noV0@mniV=FPOq2#&%NkbS.s8;`is7F(Zb1GH69A9B[[^!keH6I#&d0l
+Sc50)pbrh!o@KZUk^i<C#Rf(HGY`'eSW&KF2,8,qMh./ilPMuZ*G~>
+
+%%EndData
+end
+%%PageTrailer
+%%Trailer
+%%BoundingBox: 0 0 711 505
+%%EOF

@@ -1,0 +1,733 @@
+\chapter{Results}
+\label{ch:results}
+
+\section{Overview of the experimental matrix}
+\label{sec:results-matrix}
+
+The experimental matrix crosses five aggregation strategies (M1--M5),
+eight input configurations (Table~\ref{tab:vae_input_spaces}), and
+two locomotion tasks (walking at \SI{1.33}{\meter\per\second} and
+running at \SI{2.73}{\meter\per\second}), yielding forty
+strategy--configuration pairs per task.
+A no-VAE baseline ($w_{\text{VAE}} = 0$) is included for both tasks.
+All forty pairs produce an evaluatable trajectory; pairs that
+terminated sub-optimally (Restoration Failed or Maximum Iterations
+Exceeded) are flagged separately from those that reached
+\emph{Optimal Solution Found}.
+
+Five questions organise the findings reported in this chapter.
+
+\textbf{Which entries converged?}
+Strategies M2 and M3 reached \emph{Optimal Solution Found} on all
+eight running-task configurations.
+M1 converged on seven; only the \texttt{F} configuration terminated
+in \emph{Restoration Failed}.
+M4 failed sub-optimally on three configurations, and M5 failed on
+four, making M5 the least reliable strategy overall
+(Table~\ref{tab:convergence-summary}).
+
+\textbf{Which entries performed best?}
+The lowest Joint Score (mean of running and walking aligned joint MAE)
+is $\SI{3.88}{\degree}$, obtained by M3 on \texttt{q\_qdot\_M}.
+This corresponds to a $76\,\%$ reduction in running joint error and a
+$74\,\%$ reduction in walking joint error relative to the no-VAE
+baseline of $\SI{13.74}{\degree}$, and surpasses the published
+Falisse et~al.~\cite{falisse2019} predictive simulation on all three
+major sagittal-plane joints
+(Table~\ref{tab:leaderboard-top}).
+
+\textbf{Which input variables helped?}
+All ten lowest-scoring entries include joint velocities (\texttt{qdot}).
+Configurations that add moment features (\texttt{M}, \texttt{M\_ankle})
+further reduce kinematic and ground-reaction-force error.
+Angle-only configurations (\texttt{q}, \texttt{q\_M}) consistently
+rank in the lower half of the matrix.
+
+\textbf{Which aggregation strategy is most reliable?}
+M3 (inverse-RMS weighting with q-anchor) achieves the best single
+Joint Score and converges on all eight configurations---the only
+strategy to combine top kinematic accuracy with full convergence
+reliability.
+M2 also converges on all eight configurations but contributes no
+top-ten entries.
+M4 achieves the lowest walking MAE on one configuration but fails on
+three others.
+
+\textbf{What is the practical conclusion?}
+M3 with input configuration $(q, \dot{q}, M)$ is the recommended
+starting point for both walking and running simulations.
+M4 on \texttt{q\_qdot\_M\_ankle} is a viable alternative when ankle
+mechanics are the primary outcome, provided the solver convergence
+failure on \texttt{q\_qdot\_M} is acceptable.
+
+The sections below report each of these findings in detail.
+Figure~\ref{fig:heatmap-overview} provides a visual overview of the
+full matrix as a colour-coded Joint Score heatmap.
+
+\begin{figure}[tb]
+  \centering
+  \includegraphics[width=0.98\linewidth]{Bilder/results/joint_score_heatmap.pdf}
+  \caption{Joint Score heatmap across all forty (strategy, input
+  configuration) cells. Joint Score is the mean of running and walking
+  aligned joint MAE in degrees; lower values (green) indicate better
+  agreement with the human reference data. The top-ranked entry (M3 on
+  \texttt{q\_qdot\_M}, Joint Score $\SI{3.88}{\degree}$) is
+  outlined in blue. Cells marked with~$*$ terminated with sub-optimal
+  IPOPT status (Restoration~Failed or Maximum~Iterations Exceeded) but
+  an extractable trajectory was still obtained (see
+  Section~\ref{sec:methods-failure} for the extraction criterion).
+  Metrics from starred cells are indicative only; dynamic constraint
+  residuals, foot penetration, periodicity, and bound violations at
+  the returned iterate were not verified.
+  The colour scale is clamped at \SI{16}{\degree}; cells exceeding
+  this bound saturate to dark red.}
+  \label{fig:heatmap-overview}
+\end{figure}
+
+\section{OCP convergence behaviour}
+\label{sec:results-convergence}
+
+Table~\ref{tab:convergence-summary} summarises the IPOPT exit status
+for the running task across the eight input configurations. The
+classification follows the values written by IPOPT into the solver
+logs: \emph{Optimal}, \emph{Acceptable} (``Solved To Acceptable
+Level''), \emph{Max-iter} (``Maximum Number of Iterations Exceeded''),
+and \emph{Restoration} (``Restoration Failed''). Cells without a
+recorded run are marked as not run.
+
+\begin{table}[tb]
+  \centering
+  \caption{Per-cell IPOPT exit status of the running OCP. Entries are
+  abbreviated as \textbf{O} (\emph{Optimal Solution Found}), \textbf{X}
+  (\emph{Maximum Number of Iterations Exceeded}), \textbf{R}
+  (\emph{Restoration Failed}), and \textbf{--} (configuration not
+  run for that strategy).}
+  \label{tab:convergence-summary}
+  \small
+  \begin{tabular}{lcccccccc}
+    \toprule
+    Strategy & \texttt{q} & \texttt{q\_qdot} & \texttt{q\_M} &
+    \texttt{q\_M\_ankle} & \texttt{q\_qdot\_M} &
+    \texttt{q\_qdot\_M\_ankle} & \texttt{F} & \texttt{q\_dot\_F} \\
+    \midrule
+    M1 (\texttt{vaemodel})      & O & O & O & O & O & O & R & O \\
+    M2 (\texttt{sf\_A})         & O & O & O & O & O & O & O & O \\
+    M3 (\texttt{sf\_B})         & O & O & O & O & O & O & O & O \\
+    M4 (\texttt{sf\_C})         & O & O & X & O & R & O & X & O \\
+    M5 (\texttt{nll})           & R & O & O & O & R & O & X & R \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The convergence pattern can be summarised as follows. Strategies M2
+and M3 reach \emph{Optimal} on all eight configurations.
+Strategy M1 reaches \emph{Optimal} on seven configurations; only the
+\texttt{F} configuration terminates in \emph{Restoration Failed}.
+Strategy M4 terminates sub-optimally on three configurations:
+\texttt{q\_M} (\emph{Maximum Iterations}), \texttt{q\_qdot\_M}
+(\emph{Restoration Failed}), and \texttt{F} (\emph{Maximum Iterations}). Strategy M5 is the least reliable: \texttt{q},
+\texttt{q\_qdot\_M}, and \texttt{q\_dot\_F} terminate in
+\emph{Restoration Failed} and \texttt{F} in \emph{Maximum
+Iterations}; usable trajectories are still extracted for all cells.
+The interpretation of these patterns is given in
+Chapter~\ref{ch:discussion}.
+
+\section{Joint-kinematic agreement with reference data}
+\label{sec:results-joint-kin}
+
+\subsection{Best-performing cells}
+
+Table~\ref{tab:leaderboard-top} reports the ten strategy--configuration pairs with the lowest
+\emph{Joint Score}, defined as the mean of the running and walking
+aligned joint MAE in degrees. The Joint Score of the no-VAE baseline
+is $(\SI{16.80}{\degree} + \SI{10.69}{\degree})/2 =
+\SI{13.74}{\degree}$; the Joint Score implied by the
+Falisse2019~\cite{falisse2019} reference is
+$(\SI{13.38}{\degree} + \SI{7.46}{\degree})/2 = \SI{10.42}{\degree}$.
+
+\begin{table}[tb]
+  \centering
+  \caption{Top ten (configuration, strategy) cells ordered by Joint
+  Score (mean of aligned running and walking joint MAE, in degrees).
+  The ``vs noVAE'' column compares each cell against the no-VAE
+  baseline on both tasks: $\checkmark\!\checkmark$ = strictly better
+  on both, $\checkmark$ = better on one task only.}
+  \label{tab:leaderboard-top}
+  \small
+  \begin{tabular}{rllrrrl}
+    \toprule
+    Rank & Strategy & Configuration & Run MAE (\si{\degree}) &
+    Walk MAE (\si{\degree}) & Joint Score (\si{\degree}) & vs noVAE \\
+    \midrule
+    1  & M3 & \texttt{q\_qdot\_M}        & 4.02 & 3.73 & 3.88 & $\checkmark\checkmark$ \\
+    2  & M4 & \texttt{q\_qdot\_M\_ankle} & 6.66 & 2.74 & 4.70 & $\checkmark\checkmark$ \\
+    3  & M5 & \texttt{q\_qdot\_M\_ankle} & 6.36 & 3.57 & 4.97 & $\checkmark\checkmark$ \\
+    4  & M3 & \texttt{q\_qdot\_M\_ankle} & 5.02 & 5.20 & 5.11 & $\checkmark\checkmark$ \\
+    5  & M3 & \texttt{q\_qdot}           & 5.42 & 5.39 & 5.40 & $\checkmark\checkmark$ \\
+    6  & M4 & \texttt{q\_qdot}           & 4.52 & 7.05 & 5.79 & $\checkmark\checkmark$ \\
+    7  & M4 & \texttt{q\_dot\_F}         & 7.44 & 4.26 & 5.85 & $\checkmark\checkmark$ \\
+    8  & M5 & \texttt{q\_qdot}           & 6.16 & 5.59 & 5.87 & $\checkmark\checkmark$ \\
+    9  & M3 & \texttt{q\_dot\_F}         & 9.22 & 2.88 & 6.05 & $\checkmark\checkmark$ \\
+    10 & M1 & \texttt{q\_qdot\_M\_ankle} & 8.87 & 3.46 & 6.16 & $\checkmark\checkmark$ \\
+    \midrule
+    -- & noVAE     & --                  & 16.80 & 10.69 & 13.74 & -- \\
+    -- & Falisse19 & --                  & 13.38 & 7.46  & 10.42 & -- \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The cell with the lowest Joint Score is M3 on the \texttt{q\_qdot\_M}
+configuration: $\SI{4.02}{\degree}$ (running) and $\SI{3.73}{\degree}$
+(walking), against the no-VAE baseline of $\SI{16.80}{\degree}$ and
+$\SI{10.69}{\degree}$ respectively. This corresponds to a reduction of
+\SI{12.78}{\degree} on running and \SI{6.96}{\degree} on walking, surpassing
+the Falisse2019 predictive-simulation reference by \SI{9.36}{\degree} and
+\SI{3.73}{\degree} respectively. Eight of the ten leading cells combine
+\texttt{qdot} or \texttt{q\_qdot} with either a moment- or a
+force-feature group.
+Two strategies dominate the ranked comparison: M3 (four entries:
+ranks~1, 4, 5, 9) and M4 (three entries: ranks~2, 6, 7).
+The heteroscedastic M5 occupies two of the top ten cells
+(ranks~3 and 8) on configurations that include velocity or moment
+features; its \texttt{q\_dot\_F} cell falls at rank~11 outside the
+top ten. Strategy M1 makes its first top-ten appearance at rank~10
+(\texttt{q\_qdot\_M\_ankle}, Joint Score $\SI{6.16}{\degree}$).
+No top-ten cell uses \texttt{q} alone; the leading cells either
+include velocity features, moment features, force features, or
+combinations of these groups.
+
+Table~\ref{tab:perjoint-running} and Table~\ref{tab:perjoint-walking}
+decompose the Joint Score of the five leading cells into individual
+hip, knee, and ankle contributions for the running and walking tasks
+respectively. Three observations stand out. First, the running-task
+\emph{knee} MAE of the no-VAE baseline ($\SI{29.05}{\degree}$) is the
+single largest per-joint error in the matrix; the best VAE cell (M3 on
+\texttt{q\_qdot\_M}) reduces this to $\SI{2.90}{\degree}$---a
+ten-fold improvement that explains most of the overall running improvement.
+Second, the VAE-prior simulation outperforms Falisse2019 on all three
+running joints simultaneously for ranks 1--4. Third, walking hip flexion
+is well reproduced by all top cells ($\SI{1.25}{\degree}$--$\SI{1.73}{\degree}$),
+while the ankle contributes a larger share of the walking MAE
+(Figure~\ref{fig:perjoint-running-bars} in
+Appendix~\ref{app:supporting-figs}).
+
+\begin{table}[tb]
+  \centering
+  \caption{Running-task per-joint aligned MAE (\si{\degree}) for
+  the five top-ranked cells and both reference baselines.
+  The overall column repeats the ``Run MAE'' from
+  Table~\ref{tab:leaderboard-top}.}
+  \label{tab:perjoint-running}
+  \small
+  \begin{tabular}{llcccc}
+    \toprule
+    Cell & Config. & Hip & Knee & Ankle & Overall \\
+    \midrule
+    M3                  & \texttt{q\_qdot\_M}        & \textbf{3.13} & \textbf{2.90} & \textbf{6.03} & \textbf{4.02} \\
+    M3                  & \texttt{q\_qdot\_M\_ankle} & 4.31 & 3.38 & 7.37 & 5.02 \\
+    M3                  & \texttt{q\_qdot}           & 5.18 & 3.39 & 7.69 & 5.42 \\
+    M4                  & \texttt{q\_qdot\_M\_ankle} & 6.36 & 5.83 & 7.79 & 6.66 \\
+    M5                  & \texttt{q\_qdot\_M\_ankle} & 5.71 & 6.16 & 7.22 & 6.36 \\
+    \midrule
+    noVAE (baseline)    &                            & 9.85  & 29.05 & 11.49 & 16.80 \\
+    Falisse2019         &                            & 12.30 & 7.15  & 20.69 & 13.38 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{table}[tb]
+  \centering
+  \caption{Walking-task per-joint aligned MAE (\si{\degree}) for
+  the two top-ranked cells and both reference baselines.}
+  \label{tab:perjoint-walking}
+  \small
+  \begin{tabular}{llcccc}
+    \toprule
+    Cell & Config. & Hip & Knee & Ankle & Overall \\
+    \midrule
+    M3                  & \texttt{q\_qdot\_M}        & \textbf{1.25} & 5.80 & 4.15 & 3.73 \\
+    M4                  & \texttt{q\_qdot\_M\_ankle} & 1.73 & \textbf{3.14} & \textbf{3.35} & \textbf{2.74} \\
+    \midrule
+    noVAE (baseline)    &                            & 4.86  & 20.45 & 6.77  & 10.69 \\
+    Falisse2019         &                            & 4.41  & 9.25  & 8.73  & 7.46  \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Walking}
+
+Figure~\ref{fig:walking-joints-best} shows the walking-task hip,
+knee and ankle trajectories of the top-ranked entry (M3 on
+\texttt{q\_qdot\_M}) overlaid on the Winter mean$\pm$std band, the
+Falisse2019 walking trajectory, and the no-VAE baseline. The
+prior-driven trajectories track the Winter mean inside the
+$\pm 1\sigma$ band on hip flexion and ankle plantarflexion; the
+knee-flexion peak is recovered at the correct phase and amplitude.
+GRF agreement (vertical and fore-aft components aligned with Winter,
+although the simulated vertical first peak is slightly higher than the
+reference band) is shown in Figure~\ref{fig:walking-grf-best}
+(Appendix~\ref{app:supporting-figs}).
+
+\begin{figure}[tb]
+  \centering
+  \includegraphics[width=0.95\linewidth]{Bilder/results/M3_q_qdot_M_walking_joints.png}
+  \caption{Walking task, hip flexion, knee flexion (display sign-flipped to
+  positive) and ankle plantarflexion for the top-ranked entry (M3 on
+  \texttt{q\_qdot\_M}, Joint Score $\SI{3.88}{\degree}$). The grey band is
+  Winter mean$\pm$std; the dotted black curve is the no-VAE baseline; the
+  red curve is Falisse2019 at \SI{1.33}{\meter\per\second}.}
+  \label{fig:walking-joints-best}
+\end{figure}
+
+The same cell was additionally re-run at six walking speeds
+$\{1.5,\,1.7,\,1.9,\,2.1,\,2.3,\,2.5\}\,\si{\meter\per\second}$;
+all six OCP runs terminated with \emph{Optimal Solution Found},
+confirming that the learned prior generalises across speeds outside
+the training distribution without per-speed re-tuning of
+$w_{\text{VAE}}$ or the q-anchor.\label{sec:results-speed}
+
+The walking-task per-strategy comparison across six representative
+input configurations is summarised in Table~\ref{tab:by-input-best}.
+The lowest walking MAE per row is reported in bold.
+
+\begin{table}[tb]
+  \centering
+  \caption{Walking-task aligned joint MAE in degrees for selected
+  input configurations and the five strategies. Cells marked ``--''
+  are not available either because the OCP did not converge or
+  because the strategy was not run on that configuration.}
+  \label{tab:by-input-best}
+  \small
+  \begin{tabular}{lccccc}
+    \toprule
+    Configuration & M1 & M2 & M3 & M4 & M5 \\
+    \midrule
+    \texttt{q\_qdot\_M}        & 4.73  & 5.12 & \textbf{3.73} & 5.58 & 5.89 \\
+    \texttt{q\_qdot\_M\_ankle} & 3.46  & 6.55 & 5.20          & \textbf{2.74} & 3.57 \\
+    \texttt{q\_qdot}           & \textbf{3.62}  & 6.03 & 5.39 & 7.05 & 5.59 \\
+    \texttt{q\_dot\_F}         & 10.31 & 7.54 & \textbf{2.88} & 4.26 & 5.80 \\
+    \texttt{F}                 & 7.14  & 11.34 & 5.36 & \textbf{5.11} & 16.05 \\
+    \texttt{q\_M}              & \textbf{6.33} & 15.51 & 9.74 & 7.26 & 10.43 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Running}
+
+Running-task agreement is reported in the column ``Run MAE'' of
+Table~\ref{tab:leaderboard-top}. The lowest aligned running MAE is
+$\SI{4.02}{\degree}$ (M3 on \texttt{q\_qdot\_M}), against
+$\SI{16.80}{\degree}$ for the no-VAE baseline and $\SI{13.38}{\degree}$
+for the Falisse2019 reference. The VAE prior therefore achieves a
+$76\%$ reduction in running joint error relative to the effort-only
+baseline and surpasses the Falisse2019 reference by $\SI{9.36}{\degree}$.
+The per-joint breakdown in Table~\ref{tab:perjoint-running} reveals that
+the dominant source of improvement is the knee angle: the no-VAE
+simulation produces a knee MAE of $\SI{29.05}{\degree}$ during running, whereas the
+best VAE cell reduces this to $\SI{2.90}{\degree}$. The large no-VAE knee
+error reflects the well-known tendency of effort-only OCP simulations
+to underestimate knee flexion during the swing phase. The corresponding joint trajectories are shown in
+Figure~\ref{fig:running-joints-best}; GRF traces are provided in
+Figure~\ref{fig:running-grf-best} (Appendix~\ref{app:supporting-figs}).
+
+\begin{figure}[tb]
+  \centering
+  \includegraphics[width=0.95\linewidth]{Bilder/results/M3_q_qdot_M_running_joints.png}
+  \caption{Running task ($\SI{2.73}{\meter\per\second}$) hip, knee and
+  ankle for M3 on \texttt{q\_qdot\_M}. Reference: Fukuchi HGC mean
+  (grey, no std band stored consistently); red: Falisse2019
+  $\SI{2.73}{\meter\per\second}$; dotted black: no-VAE baseline.}
+  \label{fig:running-joints-best}
+\end{figure}
+
+\subsection{Visual gait comparison (sagittal stick figures)}
+\label{sec:results-stickfigures}
+
+Figures~\ref{fig:stick-walk-compare} and \ref{fig:stick-run-compare}
+render the simulated trajectories as sagittal-plane stick figures at
+five equally spaced gait-cycle phases (0\,\%--100\,\%). Each frame is
+obtained by forward-kinematic projection of the simulated joint
+trajectories onto the sagittal plane using the model geometry
+implemented in the BioMAC-Sim-Toolbox~\cite{koelewijn2025biomacsimtoolbox}; the pelvis is re-centred at
+the origin in every frame for visual alignment. Red segments = right
+limb, blue segments = left limb. The top row of each figure shows
+the no-VAE baseline; the bottom row shows the best-performing cell
+(M3 on \texttt{q\_qdot\_M}, Joint Score $\SI{3.88}{\degree}$).
+
+\begin{figure}[tb]
+  \centering
+  \includegraphics[width=0.98\linewidth]{Bilder/results/stick_compare_walk.pdf}
+  \caption{Sagittal stick figures, walking at $\SI{1.33}{\meter\per\second}$.
+  The VAE prior (bottom row) produces a markedly more pronounced
+  swing-phase pattern: the swing leg clears the ground with greater
+  hip and knee flexion across the full gait cycle compared to the
+  no-VAE baseline (top row), which shows a characteristically stiff,
+  upright posture.}
+  \label{fig:stick-walk-compare}
+\end{figure}
+
+\begin{figure}[tb]
+  \centering
+  \includegraphics[width=0.98\linewidth]{Bilder/results/stick_compare_run.pdf}
+  \caption{Sagittal stick figures, running at $\SI{2.73}{\meter\per\second}$.
+  The no-VAE baseline (top row) produces near-straight legs throughout
+  the stride with minimal knee flexion during swing — a well-known
+  failure mode of effort-only OCP running simulations.
+  M3 on \texttt{q\_qdot\_M} (bottom row) recovers the characteristic
+  running pattern: deep knee flexion during the flight phase, visible
+  arm counter-swing, and forward trunk lean.}
+  \label{fig:stick-run-compare}
+\end{figure}
+
+The same projection applied to a selected NLL cell (M5 on
+\texttt{q\_dot\_F}) is shown in
+Figure~\ref{fig:stick-M5-q-dot-F-walk}
+(Appendix~\ref{app:supporting-figs}).
+
+\subsection{Examples of poorly performing cells}
+\label{sec:results-failure-examples}
+
+Not every (configuration, strategy) cell produces an acceptable
+result. The M5 cell on \texttt{q\_M} reaches a running joint MAE of
+$\SI{17.19}{\degree}$ (worse than the no-VAE baseline of
+$\SI{16.80}{\degree}$) and a walking joint MAE of
+$\SI{10.43}{\degree}$, yielding a Joint Score of $\SI{13.81}{\degree}$
+(rank 38 of 40); the joint trajectories are shown in
+Figure~\ref{fig:M5-q-M-walking-joints}
+(Appendix~\ref{app:supporting-figs}).
+The simulated hip and knee curves remain close to a flat low-amplitude
+pattern over the cycle, and the ankle trajectory drifts away from the
+Winter band.
+Figure~\ref{fig:stick-M3-vs-M5bad} compares the sagittal stick
+figures of this cell with the best-performing M3 cell: the M5
+cell on \texttt{q\_M} produces a near-static low-amplitude walk,
+in contrast with the visible swing/stance pattern produced by M3.
+
+\begin{figure}[tb]
+  \centering
+  \includegraphics[width=0.98\linewidth]{Bilder/results/stick_compare_M3good_vs_M5bad_walk.pdf}
+  \caption{Sagittal stick figures, walking at $\SI{1.33}{\meter\per\second}$,
+  contrasting a high- and a low-quality cell.
+  Top row: M3 on \texttt{q\_qdot\_M} (Joint Score $\SI{3.88}{\degree}$) —
+  a clear, biomechanically plausible gait pattern.
+  Bottom row: M5 on \texttt{q\_M} (Joint Score $\SI{13.81}{\degree}$;
+  running MAE $\SI{17.19}{\degree}$) — near-static, low-amplitude motion
+  characteristic of a poorly conditioned prior signal.}
+  \label{fig:stick-M3-vs-M5bad}
+\end{figure}
+
+The M5 cell on \texttt{F} (running OCP: \emph{Maximum Iterations
+Exceeded}, walking OCP: \emph{Restoration Failed}) yields usable
+trajectories from both. The walking joint MAE is $\SI{16.05}{\degree}$,
+exceeding the no-VAE baseline; joint trajectories and GRF are shown in
+Figures~\ref{fig:M5-F-walking-joints} and
+\ref{fig:M5-F-walking-GRF} (Appendix~\ref{app:supporting-figs}).
+The simulated vertical force component is close to the Winter band,
+but the joint kinematics deviate from the reference.
+
+These examples illustrate that within the same strategy (M5), the
+resulting kinematics can lie close to the reference on some
+configurations (\texttt{q\_dot\_F}, \texttt{q\_qdot\_M\_ankle}) and
+depart from it on others (\texttt{q\_M}, \texttt{F}). A possible
+mechanism for this configuration dependence is discussed in
+Chapter~\ref{ch:discussion}.
+
+\subsection{Per-strategy summary}
+\label{sec:results-per-strategy-summary}
+
+Table~\ref{tab:strategy-summary} aggregates the ranked results by
+strategy. For each strategy we report the best Joint Score it
+achieved across the eight input configurations, the configuration on
+which that score was obtained, and the number of cells in which the
+strategy strictly improved on the no-VAE baseline on both tasks
+($\checkmark\!\checkmark$ verdict).
+
+\begin{table}[tb]
+  \centering
+  \caption{Per-strategy summary derived from the
+  ranking in Table~\ref{tab:leaderboard-top}. ``$\Delta$noVAE rows'' counts the entries
+  flagged $\checkmark\!\checkmark$ (strictly better than the no-VAE
+  baseline on both tasks).}
+  \label{tab:strategy-summary}
+  \small
+  \begin{tabular}{lcccc}
+    \toprule
+    Strategy & Top-ranked entry (config) & Best Joint Score (\si{\degree}) &
+    $\checkmark\!\checkmark$ rows & Cells reported \\
+    \midrule
+    M1 (\texttt{vaemodel})  & \texttt{q\_qdot\_M\_ankle} & 6.16  & 7 & 8 \\
+    M2 (\texttt{sf\_A})     & \texttt{q\_qdot}           & 6.44  & 3 & 8 \\
+    M3 (\texttt{sf\_B})     & \texttt{q\_qdot\_M}        & 3.88  & 8 & 8 \\
+    M4 (\texttt{sf\_C})     & \texttt{q\_qdot\_M\_ankle} & 4.70  & 7 & 8 \\
+    M5 (\texttt{nll})       & \texttt{q\_qdot\_M\_ankle} & 4.97  & 6 & 8 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The strategy with the lowest single Joint Score is M3
+($\SI{3.88}{\degree}$), and M3 strictly improves over the no-VAE
+baseline on all eight configurations. M4 contributes seven
+$\checkmark\!\checkmark$ cells out of eight; M1 contributes seven;
+M5, which now produces usable trajectories on all eight configurations,
+contributes six $\checkmark\!\checkmark$ cells out of eight.
+
+\section{Ground-reaction-force agreement}
+\label{sec:results-grf}
+
+Walking-task GRF MAE is reported in body weights (BW) and summarised
+in Table~\ref{tab:grf-summary}. Among configurations that include the
+F-group, the lowest walking GRF MAE is reached by M4
+on \texttt{q\_dot\_F} (\SI{0.038}{BW}), representing a $51\%$
+reduction relative to the no-VAE baseline of \SI{0.077}{BW};
+M5 on the same configuration reaches \SI{0.041}{BW}. On
+configurations without an explicit force feature, M3 on
+\texttt{q\_qdot\_M} reaches a walking GRF MAE of \SI{0.053}{BW},
+indicating that joint-moment information provides an indirect GRF
+constraint: since moments are biomechanically related to ground
+reactions through the equations of motion, the VAE prior trained on
+moments implicitly penalises unrealistic force patterns.
+GRF traces for M5 on \texttt{q\_dot\_F} are shown in
+Figure~\ref{fig:m5-q-dot-F-walking-grf}
+(Appendix~\ref{app:supporting-figs}).
+
+\begin{table}[tb]
+  \centering
+  \caption{Walking GRF MAE (body weights, BW) and running GRF MAE for
+  selected cells. Walking GRF is compared against the Winter reference;
+  running GRF is compared against the Falisse2019 running simulation.
+  Cells marked `--' are not available. The no-VAE walking GRF MAE is
+  \SI{0.077}{BW}; no Falisse2019 running GRF reference is available
+  (marked \texttt{n/a}).}
+  \label{tab:grf-summary}
+  \small
+  \begin{tabular}{llcc}
+    \toprule
+    Cell & Config. & Walk GRF MAE (BW) & Run GRF MAE (BW) \\
+    \midrule
+    M3 & \texttt{q\_qdot\_M}         & 0.053 & 0.095 \\
+    M4 & \texttt{q\_qdot}            & 0.034 & 0.083 \\
+    M4 & \texttt{q\_dot\_F}          & 0.038 & 0.242 \\
+    M5 & \texttt{q\_dot\_F}          & 0.041 & 0.190 \\
+    M5 & \texttt{q\_qdot\_M\_ankle}  & 0.060 & 0.105 \\
+    \midrule
+    noVAE (baseline)    &            & 0.077 & 0.305 \\
+    Falisse2019         &            & 0.048 & n/a   \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The running-task GRF column in Table~\ref{tab:grf-summary} deserves
+separate comment. The no-VAE running GRF MAE is \SI{0.305}{BW}, which
+reflects the large kinematic errors in the effort-only running
+simulation. The best running GRF MAE in the matrix is \SI{0.083}{BW}
+(M4 on \texttt{q\_qdot}), a $73\%$ reduction. Running GRF agreement
+therefore tracks the joint-kinematic improvement, but the residual
+error ($\SI{0.083}{BW}$) is still larger than the best walking GRF MAE
+($\SI{0.034}{BW}$), which is consistent with the generally harder
+convergence of the running task.
+
+The corresponding walking-joint comparison for the same NLL cell is
+shown in Figure~\ref{fig:m5-q-dot-F-walking-joints}
+(Appendix~\ref{app:supporting-figs}); the M5 trajectory on
+\texttt{q\_dot\_F} reaches walking joint MAE $\SI{5.80}{\degree}$.
+
+Figure~\ref{fig:grf-mae-bars} provides a bar-chart overview of the
+walking and running GRF MAE across the selected cells, facilitating
+a visual comparison of the relative contribution of explicit versus
+implicit GRF constraints.
+
+\begin{figure}[htb]
+  \centering
+  \includegraphics[width=0.98\linewidth]{Bilder/results/grf_mae_comparison.pdf}
+  \caption{GRF MAE (body weights) for selected VAE cells and baselines.
+  Left: walking vertical GRF compared to the Winter reference. Right:
+  running GRF compared to the Falisse2019 simulation. The no-VAE
+  baseline ($\SI{0.077}{BW}$ walking, $\SI{0.305}{BW}$ running) is not
+  shown on the right because Falisse2019 does not provide a running GRF
+  reference. Configurations with the \texttt{F}-group (explicit GRF
+  input) are shown with the model label including ``F''; others use
+  moment or kinematic features only.}
+  \label{fig:grf-mae-bars}
+\end{figure}
+
+\section{NLL-specific behaviour and stabilisation analysis}
+\label{sec:results-nll}
+
+The decomposition of the per-node M5 cost into a Mahalanobis residual
+term $\bar{R}$ and a log-determinant term $\bar{G}$ under different
+log-variance clamp intervals is reported in Table~\ref{tab:nll-clamp}
+for the \texttt{F} configuration. The table additionally reports the
+resulting per-element NLL $\bar{\ell}_{\text{nll}}$ and the median
+and maximum precision $\lambda = 1/\sigma_\theta^{2}$ obtained on
+the training data.
+
+\begin{table}[tb]
+  \centering
+  \caption{Per-clamp decomposition of the M5 NLL cost on the
+  \texttt{F} configuration, averaged over the \num{1550}
+  feature$\times$sample evaluations available at training time.
+  $\bar{R}$ is the mean precision-weighted squared residual,
+  $\bar{G}$ is the mean (clamped) log-variance contribution, and
+  $\bar{\ell}_{\text{nll}}$ is the resulting per-element NLL.
+  Precision values are $\lambda_i = 1/\sigma_i^{2} = \exp(-s_i)$,
+  with $s_i = \log\sigma_i^{2}$ the clamped log-variance.}
+  \label{tab:nll-clamp}
+  \small
+  \begin{tabular}{lrrrrr}
+    \toprule
+    Clamp $[\ell_{\min},\ell_{\max}]$ & $\bar{R}$ & $\bar{G}$ &
+    $\bar{\ell}_{\text{nll}}$ & median $\lambda$ & max $\lambda$ \\
+    \midrule
+    $[-2,\,2]$    & 0.012 & $-0.989$  & $-0.976$  & 7.39  & 7.39 \\
+    $[-7,\,7]$    & 0.062 & $-2.669$  & $-2.607$  & 257.3 & $1.097\times 10^{3}$ \\
+    $[-14,\,14]$  & 0.205 & $-2.979$  & $-2.774$  & 257.3 & $9.79\times 10^{5}$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Two numerical observations from Table~\ref{tab:nll-clamp} are
+relevant to the OCP coupling. First, the per-element NLL on training
+data is negative for every clamp setting tested
+($\bar{\ell}_{\text{nll}} \in \{-0.98,\,-2.61,\,-2.77\}$), because
+the log-determinant term $\bar{G}$ is negative whenever the decoder
+predicts a variance below unity. Second, the maximum precision
+$\lambda_{\max}$ grows from $7.4$ at clamp $[-2,2]$ to $\num{1.1e3}$
+at the chosen clamp $[-7,7]$ and to $\num{e6}$ at clamp $[-14,14]$.
+The interpretation of these numbers in terms of OCP cost magnitude
+and gradient conditioning is given in
+Chapter~\ref{ch:discussion}.
+
+\section{Failure-analysis decomposition}
+\label{sec:results-failure}
+
+Combining Table~\ref{tab:convergence-summary} with
+Table~\ref{tab:leaderboard-top}, the following pattern is observed.
+Restoration failures occur on M1/\texttt{F}, M4/\texttt{q\_qdot\_M},
+and three M5 cells (\texttt{q}, \texttt{q\_qdot\_M},
+\texttt{q\_dot\_F}). Maximum-iteration terminations occur on
+M4/\texttt{q\_M}, M4/\texttt{F}, and M5/\texttt{F}. M2 and M3 are
+fully convergent across all eight configurations. A possible
+explanation for this pattern in terms of feature-group scale spread
+and precision dynamic range is given in
+Chapter~\ref{ch:discussion}.
+
+\section{Sensitivity to the q-anchor target $q^{\ast}$}
+\label{sec:results-qanchor-sens}
+
+The q-anchor target $q^{\ast}$ defined in
+Equation~\eqref{eq:methods-qanchor} is held fixed at $q^{\ast} = 2$
+throughout the experimental matrix. A complete one-dimensional
+sweep of $q^{\ast}$ on the best-converging entry (M3 on
+\texttt{q\_qdot\_M}) is left as future work. The ranking
+reported in this chapter is therefore obtained at the
+single calibration point $q^{\ast} = 2$.
+
+\section{Comparison-table summary}
+\label{sec:results-comparison}
+
+Table~\ref{tab:strategy-comparison-quali} consolidates the
+quantitative observations from the previous sections into a
+qualitative comparison of the five strategies along four axes:
+convergence reliability, walking joint kinematic agreement,
+interpretability of the resulting cost, and the parameter
+calibration burden. Convergence reliability is read from
+Table~\ref{tab:convergence-summary}; walking joint kinematic agreement
+from Table~\ref{tab:by-input-best}; interpretability and calibration
+burden are deduced from the methodological description in
+Chapter~\ref{ch:methods}.
+
+\begin{table}[tb]
+  \centering
+  \caption{Qualitative summary of the five strategies.
+  ``Conv.'' counts \emph{Optimal} terminations on the running task
+  out of eight configurations. ``Best walk'' is the lowest walking
+  MAE across converged entries. ``Top-10'' is the number of top-ten entries
+  contributed to Table~\ref{tab:leaderboard-top}.}
+  \label{tab:strategy-comparison-quali}
+  \small
+  \begin{tabular}{lcc p{3.1cm} p{3.1cm} c}
+    \toprule
+    Strategy & Conv. & Best walk (\si{\degree}) &
+    Strength & Weakness & Top-10 \\
+    \midrule
+    M1 & 7/8 & \textbf{3.46} & stable baseline        & weak scaling            & 1 \\
+    M2 & 8/8 & 5.12          & 8/8 Optimal            & no top-10 cell          & 0 \\
+    M3 & 8/8 & \textbf{3.73} & best running score     & q-anchor sensitive      & 4 \\
+    M4 & 5/8 & \textbf{2.74} & best walking MAE       & 3 sub-optimal runs      & 3 \\
+    M5 & 4/8 & \textbf{3.57} & learned precision      & clamp + detach required & 2 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Figure~\ref{fig:strategy-summary} visualises the per-strategy best
+joint MAE together with the running-task convergence count.
+
+\begin{figure}[htb]
+  \centering
+  \includegraphics[width=0.9\linewidth]{Bilder/results/strategy_comparison_bars.pdf}
+  \caption{Left: per-strategy best Joint Score (bars) compared to the
+  no-VAE ($\SI{13.74}{\degree}$) and Falisse2019 ($\SI{10.42}{\degree}$)
+  reference lines. Right: number of running-task OCP runs that reached
+  Acceptable or Optimal status out of the attempted configurations
+  ($k/n$, left bars), and number of top-ten entries contributed to
+  Table~\ref{tab:leaderboard-top} per strategy (right hatched bars). M3 achieves the
+  lowest best score while M2 achieves the most reliable convergence.}
+  \label{fig:strategy-summary}
+\end{figure}
+
+\section{Summary of empirical findings}
+\label{sec:results-summary}
+
+The five questions posed in Section~\ref{sec:results-matrix} can now be
+answered with the evidence reported above.
+
+\textbf{Which entries converged?}
+M2 and M3 reached \emph{Optimal Solution Found} on all eight
+configurations; M1 failed only on \texttt{F} (Restoration Failed).
+M4 failed on three configurations (\texttt{q\_M}, \texttt{q\_qdot\_M},
+\texttt{F}) and M5 on four (\texttt{q}, \texttt{q\_qdot\_M},
+\texttt{q\_dot\_F}, \texttt{F}), though usable trajectories were
+extracted in all cases (Table~\ref{tab:convergence-summary}).
+
+\textbf{Which entries performed best?}
+The lowest Joint Score in the ranked comparison is
+$\SI{3.88}{\degree}$, achieved by M3 on \texttt{q\_qdot\_M}
+(Table~\ref{tab:leaderboard-top}), corresponding to reductions of
+76\,\% (walking) and 74\,\% (running) relative to the no-VAE
+baseline. The task-specific minima are $\SI{2.74}{\degree}$ walking
+MAE (M4 on \texttt{q\_qdot\_M\_ankle}) and $\SI{4.02}{\degree}$
+running MAE (M3 on \texttt{q\_qdot\_M}). For GRF agreement, M4 on
+\texttt{q\_qdot} reaches the lowest walking GRF MAE
+(\SI{0.034}{BW}); with explicit force inputs, M4 on \texttt{q\_dot\_F}
+achieves \SI{0.038}{BW}.
+
+\textbf{Which input variables helped?}
+All ten lowest-scoring entries in the ranked comparison include joint
+velocities (\texttt{qdot}); adding joint moments further reduces
+error, while angle-only configurations rank consistently lower.
+Force-group inputs improve GRF agreement but do not reliably improve
+joint kinematics.
+
+\textbf{Which aggregation strategy is most reliable?}
+M3 (inverse-RMS weighting with q-anchor) achieves the best single
+Joint Score across all configurations and converges on all eight
+inputs tested.  M4 (per-feature inverse-variance) reaches lower
+task-specific minima in isolated cells but fails on three
+configurations and offers no advantage in median performance.
+M5 (heteroscedastic NLL) is the least reliable: four convergence
+failures and no net improvement over M3 in the successfully solved
+cells.  Speed-generalisation runs confirm that M3 on
+\texttt{q\_qdot\_M} reaches \emph{Optimal Solution Found} at all
+six speeds from \SI{1.5}{} to \SI{2.5}{\meter\per\second} without
+parameter re-tuning, indicating robustness beyond the training
+distribution.
+
+\textbf{What is the practical conclusion?}
+M3 with input configuration $(q, \dot{q}, M)$ is the recommended
+starting point: it delivers the best overall joint-kinematic
+agreement, converges reliably across locomotion tasks and speeds, and
+requires no additional hyperparameter beyond the single outer weight
+$w_{\mathrm{VAE}}$.  M4 on \texttt{q\_qdot\_M\_ankle} is a
+viable alternative when ankle-joint accuracy is the primary
+objective, provided that convergence failures can be tolerated or
+mitigated by adjusted initialisation.

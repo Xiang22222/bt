@@ -1,0 +1,56 @@
+# Execution mode: "train", "test", or "analyze"
+mode: "train"
+
+# Model type: "q", "q_qdot", "q_qdot_M_ankle", "F", "q_dot_F", "q_M_ankle", "q_M", "q_qdot_M"
+model_type: "q"
+
+# Model configuration
+model:
+  hidden_dim: 512
+  latent_dim: 24
+  
+  # Input dimensions for each model type
+  #F: Ground contact forces of dim 4 : 2 per foot (left and right), force normalized by: body weight (kg) and gravity (9.81 m/s²) ==>  (Fy_left, sqrt(Fx²+Fz²)_left, Fy_right, sqrt(Fx²+Fz²)_right) / bofy weight(kg)/9.81 
+  #M: Joint moments/torques of dim 27 : one per DOF , tau normalized by: body weight (kg), gravity (9.81), and height (m)
+  #M_ankle: Ankle joint moments/torques(only) of dim 2 : one per ankle DOF (left and right), normalized by: body weight (kg), gravity (9.81), and height (m)
+  num_dofs:
+    q: 27
+    q_qdot: 54                    # 27*2
+    q_qdot_M_ankle: 56            # 27*2 + 2
+    F: 31                         # 27 + 4
+    q_dot_F: 58                   # 27*2 + 4
+    q_M_ankle: 29                 # 27 + 2
+    q_M: 54                       # 27 + 27
+    q_qdot_M: 81                  # 27*2 + 27
+  
+
+  # State keys for each model type
+  state_keys:
+    q: ["pos"]
+    q_qdot: ["pos", "vel"]
+    q_qdot_M_ankle: ["pos", "vel", "M_ankle"]
+    F: ["pos", "force"]
+    q_dot_F: ["pos", "vel", "force"]
+    q_M_ankle: ["pos", "M_ankle"]
+    q_M: ["pos", "tau"]
+    q_qdot_M: ["pos", "vel", "tau"]
+
+# Data configuration
+data:
+  data_root_path: "../data/Dataset"
+  geometry_path: "../data/Geometry/"
+  batch_size: 256
+  train_split: 0.8
+  num_workers: 12
+
+# Training hyperparameters
+training:
+  num_epochs: 100
+  learning_rate: 0.001
+  beta: 1.0
+  seed: 42
+
+# Paths
+paths:
+  output_path: "../result/model/"
+  analysis_path: "../result/"

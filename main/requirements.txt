@@ -1,0 +1,7 @@
+numpy>=1.24.0
+torch
+torchvision
+scikit-learn
+nimblephysics
+tqdm
+matplotlib

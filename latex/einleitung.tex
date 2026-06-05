@@ -1,0 +1,111 @@
+\chapter{Introduction}
+
+% ─────────────────────────────────────────────────────────────────────────────
+\section{Motivation}
+% ─────────────────────────────────────────────────────────────────────────────
+
+Walking is one of the most fundamental human motor tasks and a sensitive marker of neurological health, functional capacity, and musculoskeletal integrity~\cite{middleton2015}.
+Quantitative gait analysis is therefore applied across a wide range of clinical and engineering domains: in rehabilitation medicine to monitor recovery from neurological or orthopaedic impairment~\cite{wren2011,schmid2007}, in prosthetics to guide socket fitting and component alignment~\cite{kobayashi2016}, in sports biomechanics to evaluate injury risk and performance~\cite{hewett2005}, and in wearable robotics to design and validate exoskeletons and orthoses~\cite{dollar2008}.
+Experimental measurements using motion capture, force plates, and wearable sensors provide detailed records of how the body moves and loads.
+However, such measurements are expensive, confined to laboratory conditions, and inherently retrospective: they describe gait that has already occurred but cannot predict how a person would move under conditions that have not yet been tested, such as altered prosthetic geometry, changed muscle function, or novel assistive-device settings.
+
+Predictive gait simulation addresses this limitation by generating physically consistent walking and running motions without tracking recorded movement.
+Gait generation is formulated as an optimal-control problem: a musculoskeletal model represents the body segments, joints, and contact with the ground, while a numerical solver searches for time-varying joint trajectories and ground-reaction forces that satisfy the equations of motion, anatomical constraints, and contact conditions, simultaneously minimising a chosen objective such as joint effort or metabolic energy.
+Because the motion emerges from the model's physics rather than from fitting, the approach can be used to study \textit{what-if} scenarios that are difficult or impossible to test experimentally, including changes in muscle strength, prosthetic geometry, or assistive-device torques~\cite{falisse2019,dembia2020,dorn2015,ackermann2010}.
+
+However, physical consistency does not guarantee biological plausibility.
+A simulated trajectory that satisfies the mechanical constraints of the optimal-control problem is not necessarily representative of naturally occurring human gait.
+The predicted motion depends strongly on the objective function, muscle--tendon parameters, foot--ground contact model, and numerical initialisation.
+Different cost formulations---metabolic energy, effort, or fatigue-like criteria---can produce qualitatively different gait patterns, and the relative weights are typically chosen manually by the modeller rather than derived from motor-control principles~\cite{ackermann2010,veerkamp2021,nikoo2022}.
+These modelling assumptions do not generalise reliably across subjects, speeds, and pathological conditions, and small changes in objective weights can lead to substantially different predictions~\cite{millard2019,buchmann2024,puchaud2023}.
+Beyond kinematics, numerical sensitivities can cause convergence failures or guide the solver toward local minima that are physiologically difficult to interpret.
+Taken together, these issues create a persistent gap between what the physics allows and what human movement actually looks like.
+
+A promising route to bridge this gap is to incorporate a \textit{data-driven pose prior} into the optimal-control problem.
+In this context, a prior is an additional soft cost term that discourages states unlikely under measured human movement, without hard-constraining the solver.
+By guiding the optimizer toward empirically observed kinematic and kinetic patterns, such a term can narrow the large feasible solution space toward motion that is both physically consistent and biologically plausible.
+Reliable predictions of this kind could benefit each of the application areas cited above---rehabilitation planning, prosthesis and orthosis design, exoskeleton control, and sports biomechanics---by making predictive simulation a more trustworthy tool for studying how humans move under new mechanical or physiological conditions.
+
+% ─────────────────────────────────────────────────────────────────────────────
+\section{Previous Work}
+% ─────────────────────────────────────────────────────────────────────────────
+
+\paragraph{Predictive gait simulation with direct collocation.}
+Earlier predictive gait simulations also used forward-dynamic optimization and simplified planar models~\cite{anderson2001,vandenbogert2012}.
+Direct-collocation optimal-control methods substantially extended the tractability of three-dimensional, muscle-driven gait predictions by representing the full state-control trajectory as decision variables and enforcing dynamics as algebraic equality constraints at each collocation node, thereby enabling the use of large-scale sparse NLP solvers~\cite{degroote2016,falisse2019,nitschke2020}.
+The BioMAC-Sim-Toolbox~\cite{koelewijn2025biomacsimtoolbox} provides an open implementation of this approach, coupling a \textsc{Matlab}-based collocation formulation with the \texttt{gait3d} musculoskeletal model.
+The model represents the lower limbs and lumbar spine with 33 degrees of freedom and incorporates smooth contact approximations, making it suitable for fully predictive walking and running simulation.
+The present thesis uses BioMAC-Sim-Toolbox~\cite{koelewijn2025biomacsimtoolbox} as the simulation back-end and evaluates all prior strategies within this framework.
+
+\paragraph{Learned pose priors in computer vision.}
+Concurrently, computer vision has developed learned pose priors to regularise three-dimensional body-pose estimation.
+Statistical body models such as SMPL~\cite{loper2015} and SMPL-X parameterise the full-body surface and joint skeleton with a compact set of shape and pose coefficients, and have become the standard representation for human body estimation from images and video.
+Building on such models, VPoser~\cite{pavlakos2019} trains a variational autoencoder (VAE) on motion-capture data and uses the reconstruction error as a regularisation cost during body-model fitting, suppressing anatomically implausible configurations without imposing hard joint-angle limits.
+More expressive alternatives, including Pose-NDF and diffusion-based priors, aim to capture richer pose distributions by modelling the probability density on the pose manifold more precisely~\cite{tiwari2022,lu2023}.
+These methods demonstrate that learned reconstruction costs can effectively constrain high-dimensional articulation estimation toward plausible human configurations.
+Akhter and Black ~\cite{akhter2015} further showed that pose priors can be usefully extended beyond static poses to pose sequences, encoding joint-angle correlations
+over time.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.85\textwidth]{Bilder/vposer.jpg}
+    \caption{Illustration of VPoser, a learned variational human pose prior for SMPL body poses.
+    VPoser learns a low-dimensional latent representation of plausible human poses and can be used
+    to regularise body-model fitting by penalising anatomically implausible configurations.
+    Reproduced from the VPoser human-body-prior repository~\cite{ghorbani2019}
+    and Pavlakos et al.~\cite{pavlakos2019}.}
+    \label{fig:vposer_prior}
+\end{figure}
+
+\paragraph{Biomechanical datasets.}
+Applying comparable ideas in gait simulation requires datasets that include not only kinematic pose data but also dynamic quantities---joint moments, ground-reaction forces, and velocities.
+The Fukuchi walking dataset~\cite{fukuchi2018} provides normalised lower-limb kinematics and ground-reaction forces across a range of self-selected walking speeds, and has been widely used as a reference for walking simulation validation.
+The AddBiomechanics dataset~\cite{werling2024} offers biomechanically processed motion-capture data at scale, providing joint angles, velocities, and moments derived from consistent inverse-kinematics and inverse-dynamics pipelines across a large number of subjects and activities.
+The availability of these resources makes it feasible to train VAE-based priors that capture not only joint-angle distributions but also the corresponding dynamic signature of human gait.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.95\textwidth]{Bilder/addbiomechanics_dataset_figure.png}
+    \caption{Example motion recordings from the AddBiomechanics Dataset, showing multiple
+    activities together with reconstructed body models and ground-reaction-force vectors.
+    Reproduced from Werling et al.~\cite{werling2024}, licensed under CC BY 4.0.}
+    \label{fig:addbiomechanics_dataset}
+\end{figure}
+
+\paragraph{Limitations of existing approaches.}
+Direct transfer of computer-vision pose priors to predictive gait simulation faces two principal limitations.
+First, existing priors are trained on pose-only representations (joint angles) and do not encode dynamic quantities such as joint moments or ground-reaction forces.
+A pose can therefore be kinematically plausible while being dynamically inconsistent with the forces required to produce that motion in a physics-based model~\cite{dembia2020,werling2024}.
+Second, the VAE reconstruction residual is a vector whose components have heterogeneous scales and noise characteristics: optical motion-capture angles, inverse-dynamics moments, and force-plate measurements carry different physical units, magnitudes, and measurement uncertainties~\cite{leardini2005,fukuchi2018,werling2023}.
+Treating all components with equal weight produces an ill-conditioned cost function that can degrade solver convergence.
+
+Zhao~\cite{zhaoReport} took a first step toward addressing the first limitation by integrating a VAE-based pose prior directly into BioMAC-Sim-Toolbox~\cite{koelewijn2025biomacsimtoolbox}.
+A VAE was trained on joint-angle data from AddBiomechanics~\cite{werling2024}, compressing 27 non-pelvis degrees of freedom into a 20-dimensional latent space, and the reconstruction error was added as a soft penalty to the OCP objective.
+This prior improved joint-kinematic agreement relative to the no-VAE baseline for both walking and running.
+However, that study used only joint-angle inputs and a single unweighted MSE cost, leaving two questions open: which biomechanical input features best support a gait prior, and how the vector residual should be scaled to form a numerically well-behaved scalar cost.
+
+% ─────────────────────────────────────────────────────────────────────────────
+\section{Goal of Study}
+% ─────────────────────────────────────────────────────────────────────────────
+
+This thesis extends the framework of Zhao~\cite{zhaoReport} in two directions.
+First, it evaluates priors trained on extended input spaces that combine joint angles with joint velocities, joint moments, ankle moments, and ground-reaction-force features.
+Second, it compares five strategies for converting the vector-valued VAE reconstruction residual into a scalar optimal-control cost, ranging from uniform scaling to learned state-dependent heteroscedastic weighting.
+The central hypothesis is that the choice of input features and residual aggregation strategy has a larger effect on gait quality and solver convergence than the mere presence of a trained VAE.
+
+The study is guided by the following research questions:
+
+\begin{enumerate}
+  \item Which biomechanical input variables are informative for a VAE-based gait prior in predictive walking and running simulation?
+  \item How does the aggregation strategy for the VAE reconstruction residual affect solver convergence and joint-kinematic agreement with human reference data?
+  \item Can a heteroscedastic NLL-trained VAE provide a practically useful state-dependent weighting inside the optimal-control problem?
+  \item How do the best VAE-prior simulations compare against the no-VAE baseline and published predictive-simulation reference data?
+\end{enumerate}
+
+The contribution of this thesis is a structured experimental comparison of five aggregation strategies across eight input configurations and two locomotion tasks, yielding a forty-cell matrix.
+The results identify which strategy-configuration combinations improve gait quality and convergence reliability, and whether learned heteroscedastic uncertainty provides a net benefit over fixed-scaling alternatives in a practical optimal-control setting.
+
+The remainder of the thesis is organised as follows.
+Chapter~2 describes the VAE architectures, aggregation strategies, and the simulation procedure.
+Chapter~3 reports the quantitative results: OCP convergence behaviour, joint-kinematic agreement, and ground-reaction-force agreement.
+Chapter~4 discusses the implications of these findings for prior design and outlines directions for future work.

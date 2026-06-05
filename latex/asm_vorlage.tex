@@ -1,0 +1,126 @@
+\documentclass[twoside=semi,open=right,12pt,headsepline,appendixprefix=true,DIV=14,BCOR=8mm,headinclude=false,footinclude=false,numbers=noenddot]{scrreprt}
+%if you want to have dots after numbers in sections and subsections remove "numbers=noenddot"
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage{lmodern}
+
+\usepackage{microtype}			% better layout and hyphenation
+
+
+%%%%%%%%%%%%%%%%  Benötigte Pakete  %%%%%%%%%%%%%%%%%%
+% Bitte die Dokumentationen der jeweiligen Pakete beachten, abrufbar z.B. unter ctan.org
+\usepackage{amssymb,amsmath}
+\usepackage[numbers]{natbib}
+\usepackage{graphicx}
+\usepackage[parfill]{parskip} 	% no indendation, though proper paragraph spacing
+\usepackage[exponent-product=\cdot,per-mode = symbol,locale = US]{siunitx}
+\usepackage[colorlinks=false,bookmarks=false,
+  pdftitle={Enhancing Predictive Gait Simulations Through Optimized Pose Priors},
+  pdfsubject={Bachelor Thesis at the Chair of Autonomous Systems and Mechatronics, Friedrich-Alexander University Erlangen-Nuremberg},
+  pdfkeywords={VAE, pose prior, predictive gait simulation, direct collocation, optimal control, biomechanics, musculoskeletal model, AddBiomechanics},
+  pdfauthor={Xiang Wang},
+  urlcolor=blue,
+  pdfstartview=Fit,
+  pdfborderstyle={/S/U/W 0}
+  ]{hyperref}
+\usepackage{pdfpages}
+
+%%%%%%%%%%%%%%%%  Optionale Pakete  %%%%%%%%%%%%%%%%%%
+\usepackage{booktabs} 			% professional tables
+\usepackage{csquotes} 			% easy use of quotes
+
+\usepackage{subfigure} 			% Für Subfigures
+\usepackage{soul}				% highlighting with "\hl{highlighted}"
+%\usepackage{pdfpages} % Zum Einbinden von PDF-Seiten (bei pdflatex)
+%\usepackage[colorinlistoftodos,textsize=tiny,]{todonotes} % Für "ToDo"-Notizen am Rand
+
+
+%%%%%%%%%%%%%%%%%%  Weitere Einstellungen  %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\setkomafont{disposition}{\normalcolor\rmfamily\bfseries}
+%\setkomafont{chapter}{\rmfamily\Huge\bfseries}		%% Chapter-Schrift
+%\setkomafont{chapterentry}{\normalfont\bfseries}	%% Chapter-Schrift im Inhaltsverzeichnis
+%\setkomafont{chapter}{\rmfamily\Huge\bfseries}		%% Chapter-Schrift
+
+
+%%%%%%%%%%%%%%%%%%  Obsolet: Indizes in den Formeln geradestehend statt kursiv setzen %%%%%%%%%%%%%%
+% \makeatother
+% \begingroup
+% \catcode`\_=13
+% \gdef_#1{\sb{\mathrm{#1}}}
+% \endgroup
+% \newcommand\enableuprightsubscripts{\catcode`\_=12\relax}
+% \newcommand\disableuprightsubscripts{\catcode`\_=8\relax}
+% \makeatletter
+%\enableuprightsubscripts    				%% alle Indizes nach diesem Befehl geradestehend
+%\disableuprightsubscripts    				%% alle Indizes nach diesem Befehl kursiv
+%\mathit                      				%% einzelne Indizes kursiv
+
+%%%%%%%%%%%%%%%%%% Ggf. im Mathe-Modus kursiv setzen (z.B. bei Indizes) %%%%%%%%%%%%%%%%%%
+\DeclareMathAlphabet{\mathup}{OT1}{\familydefault}{m}{n}
+\newcommand*{\mup}[1]{\mathup{#1}}
+
+%%%%%%%%%%%%%%%%%%  Eigene Kommandos  %%%%%%%%%%%%%%%%%%
+\newcommand{\kreis}[1]{\unitlength1ex\begin{picture}(2.0,2.0)\put(1,0.75){\circle{2.0}}\put(1,0.75){\makebox(0,0){#1}}\end{picture}}
+\newcommand{\labview}{\emph{LabVIEW}}
+\newcommand{\matlab}{\emph{MATLAB}}
+\newcommand{\gaense}[1]{\glqq #1\grqq}
+\newcommand{\gleichung}[1]{\begin{equation}#1\end{equation}}
+\newcommand{\transponiert}{\mathrm{T}}
+\DeclareMathOperator{\e}{e}
+% AI figure credit -- update \aimodel if the model version changes
+\newcommand{\aimodel}{GPT-4o}
+\newcommand{\aicredit}{\emph{Visualized using ChatGPT\,(\aimodel{}).}}
+\usepackage{ifoddpage}
+
+
+%%%%%%%%%%%%%%%%%%  Trennungsliste  %%%%%%%%%%%%%%%%%%
+%\hyphenation{Deh-nungs-hys-te-re-se Lev-en-berg Mar-quardt}
+
+
+%%%%%%%%%%%%%%%%%%  Beginn Dokument  %%%%%%%%%%%%%%%%%%
+\begin{document}
+
+\pagenumbering{roman}
+\include{extra_titel}				% Titelblatt der Arbeit
+
+%\newpage\null\thispagestyle{empty}\newpage
+%\includepdf[pages=-]{Thesis_description.pdf} %REPLACE THE PDF FILE WITH THE SCANNED TASK DESCRIPTION
+
+\include{extra_erklaerung}			% Selbständigkeitserklärung
+\include{extra_kurzfassung}			% Kurzfassung der Arbeit
+\include{extra_abstract}			
+
+\tableofcontents 					% Inhaltsverzeichnis
+
+	\checkoddpage
+	\ifoddpage
+	\newpage\null\thispagestyle{empty}
+	\fi
+	\newpage
+
+\include{extra_formelzeichen}		% Verwendete Symbole und Formelzeichen
+
+\pagestyle{headings}
+\pagenumbering{arabic}
+
+\include{einleitung}
+\include{kap_methods}
+\include{kap_results}
+\include{kap_discussion}
+\pagestyle{plain}
+
+\appendix 					 		% Anhang
+\include{anhang_A}
+
+\clearpage
+\addcontentsline{toc}{chapter}{\listfigurename}
+\listoffigures 					% Abbildungsverzeichnis
+\clearpage
+\addcontentsline{toc}{chapter}{\listtablename}
+\listoftables 						% Tabellenverzeichnis
+
+\include{extra_literatur}			% Literaturverzeichnis (Verwaltung mit JabRef)
+
+\end{document}

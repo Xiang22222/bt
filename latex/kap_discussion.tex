@@ -1,0 +1,725 @@
+\chapter{Discussion}
+\label{ch:discussion}
+
+The central finding of this experimental matrix is that the way the
+VAE reconstruction residual is reduced to a scalar optimal-control cost
+matters as much as whether a trained VAE is included at all.
+Strategies M1--M4 share the same MSE-trained model and differ only in
+their aggregation rule, yet the spread of Joint Scores across those four
+strategies on a fixed input configuration is comparable in magnitude to
+the spread across input configurations within a single strategy---a
+result that is non-obvious from the method descriptions alone.
+At the same time, configurations containing joint velocities
+consistently outperform posture-only configurations across all
+strategies, and the heteroscedastic NLL strategy (M5) provides useful
+state-dependent weighting on selected configurations but behaves as a
+numerically conditioned weighting scheme rather than as a calibrated
+probabilistic model.
+The best VAE-prior cells reduce joint-kinematic MAE by $76\,\%$ on
+running and $74\,\%$ on walking relative to the effort-only baseline,
+and surpass the published Falisse et~al.~\cite{falisse2019} predictive
+simulation on all three major sagittal-plane joints for both tasks.
+The sections below discuss the mechanisms behind these findings and
+their implications for future prior design.
+
+% -------------------------------------------------------------------------
+\section{Aggregation as the primary methodological determinant}
+\label{sec:disc-aggregation}
+% -------------------------------------------------------------------------
+
+Strategies M1--M4 share the same MSE-trained VAE model, the same
+data adapter, the same OCP discretisation and the same outer weight
+$w_{\text{VAE}} = 10^{3}$, and differ only in how the vector-valued
+reconstruction residual is reduced to a scalar OCP cost.
+Strategy M5 additionally changes the reconstruction model by using a
+heteroscedastic NLL-trained VAE decoder, and is treated separately
+as the learned-variance variant rather than as a further aggregation
+rule on the same VAE.
+
+On the same input configuration, the spread of Joint Scores across
+the four MSE strategies is comparable to the spread across input
+configurations within a single strategy.
+The choice of aggregation rule therefore matters as much as the choice
+of input features---a finding that is non-obvious because all four
+strategies share the same VAE model and differ only in how the residual
+vector is reduced to a scalar cost.
+
+This observation is consistent with the gradient-scaling argument in
+Section~\ref{sec:methods-strategies}: the effective quadratic
+coefficient of feature~$i$ is $(s_i)^2$, so the residual contribution
+of a feature to the OCP gradient grows quadratically with its scale
+factor.
+Strategies with a wider spread of scale factors impose a wider spread
+of effective gradient magnitudes on the OCP solver, which is reflected
+in the convergence behaviour visible in
+Table~\ref{tab:convergence-summary}.
+
+\subsection*{Granularity versus numerical conditioning}
+\label{sec:disc-granularity}
+
+Strategies M1 through M4 differ in the granularity of their fixed
+scale vector: from a single hard-coded baseline (M1) to group-level
+data scale (M2), group-level model-residual scale with q-anchor (M3),
+and per-feature data scale (M4).
+If per-feature scale factors accurately captured the relative importance
+of each biomechanical variable for gait quality, one would expect
+increased granularity to improve kinematic agreement monotonically.
+The ranked comparison does not support this expectation.
+The most reliable converger (M2) contributes no top-ten cells; the
+best kinematic performer (M3) sits one calibration step above M2;
+and the most granular strategy (M4) achieves the lowest walking MAE
+but also the most sub-optimal terminations.
+Increased granularity therefore does not reliably improve overall
+performance: it trades convergence reliability for higher kinematic
+accuracy on cells that do converge, and the balance between these two
+depends on the specific input configuration.
+
+The non-monotonic relationship between granularity and outcome follows
+from the gradient-scaling analysis in
+Section~\ref{sec:methods-strategies}: increased granularity widens
+the spread of scale factors, which in turn widens the spread of
+effective gradient magnitudes presented to the OCP solver.
+Group- or feature-level weighting therefore constitutes a
+methodological choice that trades reconstruction fidelity for numerical
+conditioning of the optimisation; the configuration that best balances
+this trade-off depends on the input space.
+
+% -------------------------------------------------------------------------
+\section{The role of the q-anchor}
+\label{sec:disc-qanchor}
+% -------------------------------------------------------------------------
+
+The q-anchor was introduced as a numerical calibration step that
+preserves the relative ratios between feature groups while controlling
+the absolute gradient scale of the VAE term under a single fixed
+outer weight $w_{\text{VAE}}$.
+It is not a probabilistic prior and it is not a theoretical guarantee;
+its empirical role is summarised by two observations from
+Chapter~\ref{ch:results}.
+
+Without an anchor, the q-features---being the most reliably
+reconstructed---produce the \emph{largest} inverse-RMS scale and would
+therefore dominate the VAE cost gradient relative to moment and force
+features, whose residuals are larger and whose inverse-RMS values are
+consequently smaller.
+Anchoring bounds the absolute gradient scale while preserving the
+relative ratios between feature groups: it is a normalisation step,
+not a prior.
+The same relative-normalisation principle underlies M5, where the
+precision vector is rescaled so that the median q-precision equals~1
+at every forward pass.
+Both approaches decouple the outer weight $w_{\text{VAE}}$ from
+per-feature calibration, making the prior sensitivity to
+$w_{\text{VAE}}$ more predictable.
+
+A complete sensitivity sweep of $q^{\ast}$ is not part of this thesis
+(Section~\ref{sec:results-qanchor-sens}).
+The ranking reported in Table~\ref{tab:leaderboard-top}
+is therefore obtained at a single calibration point, and whether the
+ordering is robust to modest changes of $q^{\ast}$ is an open question
+that should be answered before the M3 strategy with $q^{\ast}=2$ can
+be recommended with full confidence.
+
+% -------------------------------------------------------------------------
+\section{Limits of the learned-uncertainty interpretation in M5}
+\label{sec:disc-m5}
+% -------------------------------------------------------------------------
+
+Strategy M5 was motivated by the observation that the heteroscedastic
+NLL VAE variant provides a learned, state-dependent reconstruction
+uncertainty.
+Interpreting this learned variance as a \emph{probabilistic}
+per-feature uncertainty requires the decoder to be calibrated; for a
+VAE trained on a single-frame, multi-subject dataset, no such
+calibration is enforced or measured.
+The chapter therefore treats the learned variance as a weighting
+mechanism rather than as a probabilistic uncertainty.
+
+This treatment is supported by several findings in the literature on
+heteroscedastic Gaussian likelihood estimation.
+Seitzer \textit{et~al.}~\cite{seitzer2022pitfalls} show that neural
+networks trained to predict both mean and variance by Gaussian
+log-likelihood can converge to ``poor but stable'' parameter estimates
+and identify the interaction between the log-likelihood objective and
+gradient-based optimisation as the underlying cause.
+Detlefsen \textit{et~al.}~\cite{detlefsen2019reliable} argue that
+predictive variance networks require dedicated training strategies
+(robust gradients, unbiased variance updates, and post-hoc fitting)
+and should not be treated as a simple extra decoder output.
+The four operational consequences described below are consistent with
+these known properties and with the M5 behaviour observed in
+Chapter~\ref{ch:results}.
+
+\paragraph{Negative cost values are mathematically expected, not a bug.}
+The per-element NLL is negative on training data because continuous
+Gaussian densities can exceed unity: when the reconstruction residual
+is small and the predicted variance is also small, the log-variance
+term dominates and the NLL becomes
+negative.
+After scaling by $w_{\text{VAE}} = 10^{3}$, the OCP objective
+becomes a difference between a positive effort term and a
+sometimes-negative VAE term, which creates a configuration-dependent
+cost offset that cannot be removed by tuning $w_{\text{VAE}}$ alone.
+This is why an explicit baseline-calibration step is necessary for M5.
+
+\paragraph{Cost magnitude scales with the clamp width.}
+Because precision grows exponentially with the lower clamp bound,
+the effective gradient dynamic range spans orders of magnitude as the
+clamp widens (Table~\ref{tab:nll-clamp}).
+This is the variance-shrinkage failure mode identified by
+jointly trained mean--variance decoders can concentrate precision in a
+small number of features~\cite{seitzer2022pitfalls}, which then
+dominate the OCP gradient.
+A wider clamp preserves more of the learned uncertainty signal at the
+cost of a wider gradient spread; a narrower clamp stabilises the
+solver at the cost of suppressing learned uncertainty.
+The clamp $[-7,7]$ used here matches the training-time setting and
+is a compromise, not an optimum.
+
+\paragraph{The detach-log-variance is an intentional stability compromise.}
+Detaching the log-variance from the backward pass prevents the OCP
+solver from exploiting variance predictions as a free lever to drive
+costs toward the lower clamp bound.
+The gradient supplied to IPOPT is therefore not the exact derivative of
+the M5 cost; it treats the current precision as fixed.
+Tiny predicted variances affect the OCP in two problematic ways: they
+strongly amplify the precision-weighted residual, and their
+log-variance term can reduce the cost value even when this reduction
+is not meaningful for the control objective.
+By detaching the log-variance, the OCP still uses the learned variance
+as a forward weighting, but the solver is prevented from following
+gradients that exploit changes in the predicted variance itself.
+The reconstruction-mean Jacobian
+$\partial\boldsymbol{\mu}_\theta/\partial\mathbf{x}$ remains
+differentiable, so the OCP still receives the main VAE contribution
+through the residual term.
+M5 is therefore best described as a numerically stabilised
+surrogate-cost strategy, not a pure maximum-likelihood objective.
+
+\paragraph{When M5 works and when it does not.}
+M5 is competitive on configurations that include joint velocities
+and moments: on these, the precision vector is informative and its
+dynamic range under the chosen clamp remains manageable, so the
+learned weighting genuinely steers the OCP toward plausible motion.
+It degrades or fails on configurations where feature information is
+sparse (\texttt{q} alone) or where the force-group discontinuity
+at flight-to-contact boundaries inflates the precision dynamic range
+beyond the stable regime.
+This pattern follows directly from the clamp-decomposition argument:
+the failure-prone configurations are those for which the precision
+vector has the widest spread (Section~\ref{sec:results-nll}), making
+the OCP gradient poorly conditioned.
+The stick-figure comparison
+(Figures~\ref{fig:M5-q-M-walking-joints}--\ref{fig:M5-F-walking-GRF})
+illustrates both extremes.
+
+\paragraph{Train--validation gap and run-dominated calibration.}
+The reconstruction NLL changes by more than two orders of magnitude
+between training and validation data, while the KL component remains
+stable across the two sets.
+This pattern is consistent with the ``poor but stable'' optimum
+identified by Seitzer \textit{et~al.}~\cite{seitzer2022pitfalls}: the
+decoder has learnt to assign very small variances to training poses,
+pushing the NLL strongly negative, but generalises poorly to held-out
+poses.
+A second source of configuration-dependent behaviour is the corpus
+imbalance described in Section~\ref{sec:disc-configuration}.
+Per-trial reconstruction analysis of the \texttt{q\_M} model shows
+that the ELBO is systematically more favourable for running frames than
+for walking frames, confirming that the heteroscedastic decoder
+calibrates its predicted variance primarily toward running kinematics.
+When M5 is applied inside a walking OCP, the precision vector reflects
+uncertainty levels derived from a predominantly running training
+distribution; the predicted precisions therefore emphasise features
+that are informative for distinguishing running phases, but do not
+correspond to the expected reconstruction variability of walking poses.
+Together, these two effects mean that without post-hoc variance
+calibration (for instance temperature scaling or
+$\beta$-NLL~\cite{seitzer2022pitfalls}), M5 acts as a numerically
+conditioned weighting prior, not a maximum-likelihood objective.
+
+% -------------------------------------------------------------------------
+\section{Effect of input configuration}
+\label{sec:disc-configuration}
+% -------------------------------------------------------------------------
+
+The eight input configurations fall into three convergence regimes
+(Table~\ref{tab:convergence-summary}).
+Velocity-containing configurations converge most reliably, force-group
+configurations are the hardest, and angle-only configurations are
+intermediate.
+This ordering reflects the gradient structure of each feature group
+inside the OCP: joint velocities provide smooth, well-scaled gradients
+that are informative across the full gait cycle; ground-reaction forces
+introduce a near-discontinuity at flight-to-contact boundaries that
+destabilises the collocation solver; joint angles alone provide a
+weaker phase-discriminating gradient signal than velocity-containing
+configurations, because the same joint angle can occur at multiple
+phases of the gait cycle, making the reconstruction cost less sensitive
+to phase-incorrect candidate states when velocities are absent.
+
+A configuration-by-configuration analysis is therefore more useful
+than a single overall ranking by Joint Score, because the strategy that
+minimises joint-kinematic error is not necessarily the strategy that
+maximises OCP convergence reliability.
+The qualitative summary in Table~\ref{tab:strategy-comparison-quali}
+reflects this distinction explicitly.
+
+\paragraph{Dataset composition and latent territory.}
+The AddBiomechanics training corpus~\cite{werling2024} contains approximately $3.5$ times
+as many running frames as walking frames ($694\,214$ vs.\
+$196\,639$), with a further $518\,191$ unlabelled frames contributing
+to the VAE training distribution.
+This imbalance is expected to shape the geometry of the learnt
+representation: because running and walking differ systematically in
+their joint-angle and moment distributions, the reconstruction
+objective is likely to encourage the encoder to assign distinct latent
+regions to each movement type, with the denser running population
+occupying a broader portion of the learnt manifold.
+Inside the OCP, this structure would act as an implicit \emph{task
+discriminator}: a collocation node whose kinematic--dynamic state
+resembles running incurs a lower reconstruction cost than one in an
+equally extreme but under-represented configuration, regardless of
+whether the target task is walking or running.
+
+Two complementary factors explain the smaller absolute MAE reduction
+on walking ($\SI{6.96}{\degree}$) compared with running
+($\SI{12.78}{\degree}$).
+First, the no-VAE baseline already performs substantially better on
+walking ($\SI{10.69}{\degree}$) than on running
+($\SI{16.80}{\degree}$), leaving less absolute room for improvement on
+the walking task.
+Second, the comparatively sparser coverage of walking kinematics in
+the training corpus means that the prior may exert a weaker normalising
+force on the walking solver.
+Both effects are consistent with the walking--running gap in the
+results, though separating their individual contributions would require
+a balanced resampled training set, which is left as future work.
+
+% -------------------------------------------------------------------------
+\section{Biomechanical interpretation of input-feature importance}
+\label{sec:disc-features}
+% -------------------------------------------------------------------------
+
+Table~\ref{tab:leaderboard-top} shows that eight
+of the ten best-ranked cells contain joint velocities (\texttt{qdot})
+and that four of the top five also include a moment or force group.
+This pattern has a direct biomechanical interpretation that goes
+beyond the data-dimension argument.
+
+\paragraph{Stiff-legged vs.\ natural swing: a kinematic signature of
+input-feature quality.}
+The sagittal stick figures (Appendix~\ref{app:walk-stickfigs},
+Figures~\ref{fig:stick-walk-compare}--\ref{fig:stick-M3-vs-M5bad})
+make the kinematic consequence of the input configuration concrete:
+cells without joint-velocity features (\texttt{q}, \texttt{q\_M})
+consistently produce a stiff-legged swing phase, with peak knee
+flexion well below the $\approx\SI{60}{\degree}$ characteristic of
+normal walking at this speed~\cite{winter2009}.
+Cells that include \texttt{qdot} recover the visible swing arc,
+forward trunk lean, and counter-rotating arm swing across all
+strategies.
+The most severe case, M5 on \texttt{q\_M} (Joint Score
+$\SI{13.81}{\degree}$; Figure~\ref{fig:stick-M3-vs-M5bad}),
+reduces to a near-static shuffle in which neither hip excursion
+nor knee flexion matches the Winter reference.
+
+\paragraph{Why joint velocity resolves phase ambiguity.}
+Joint angle alone cannot distinguish all phases of the gait cycle
+unambiguously.
+The most striking example is the knee: a moderate flexion angle occurs
+both at load acceptance (early stance) and at swing initiation, yet
+the physiological states differ entirely in their velocity.
+At early stance the knee is moving towards extension (positive angular
+velocity), whereas at swing initiation it is moving towards flexion
+(negative angular velocity).
+A VAE trained on $(q, \dot{q})$ frames therefore encodes the
+\emph{direction} of motion alongside the posture and can penalise the
+OCP for entering states with the correct joint angles but incorrect
+temporal direction.
+This mechanism directly explains the dramatic knee-angle improvement
+documented in Table~\ref{tab:perjoint-running}: the no-VAE
+simulation's knee MAE of $\SI{29.05}{\degree}$ during running
+reflects its freedom to produce implausible swing-phase postures,
+which the $\dot{q}$-informed prior suppresses.
+
+For M5 on configurations that lack velocity features, this
+phase ambiguity is compounded by the heteroscedastic decoder.
+Without $\dot{q}$ in the input, the NLL model's predicted variance
+is high for any near-static posture (the model correctly identifies
+it as uncertain), which \emph{lowers} the NLL cost rather than
+raising it---because NLL equals the precision-weighted residual
+minus the log-variance, and large variance dominates.
+The OCP therefore settles in a wide, flat cost region where
+slight amplitude reductions further reduce muscle effort without
+increasing the NLL penalty: the stiff-legged local minimum is both
+kinematically stable and numerically cheap for M5 in the absence
+of velocity constraints.
+
+\paragraph{Upper vs.\ lower body response to the VAE prior.}
+In stiff-legged cells the arm swing often remains near-normal,
+while the knee flexion during swing is severely reduced.
+This apparent decoupling traces through three layers of the OCP
+formulation.
+
+At the \emph{effort-cost level}: the OCP assigns weight
+$W_{\text{eff,muscles}} = 10^{3}$ to lower-limb muscle activations
+(cubed activation, volume-weighted~\cite{nitschke2020}) and weight
+$W_{\text{eff,tor}} = 1$ to upper-limb torque actuators.
+The VAE prior weight $w_{\text{VAE}} = 10^{3}$ applies to all
+degrees of freedom simultaneously.
+The ratio of VAE to effort cost is therefore $1{:}1$ for the legs
+and $1000{:}1$ for the arms.
+
+At the \emph{VAE gradient level}: the VAE reconstruction error
+penalises deviations from natural motion equally across all joints.
+For the arms this gradient is essentially unopposed; for the legs it
+competes against an effort gradient of the same order.
+The consequence is that arm motion is \emph{VAE-dominated}---the
+solver has almost no incentive to deviate from the encoded arm-swing
+pattern---while leg kinematics settle at a compromise between the
+biological prior and muscle-effort minimisation.
+
+At the \emph{input-configuration level}: the arm joint angles in
+the training corpus exhibit a clear contralateral coupling with leg
+swing.
+This coupling is recoverable from joint positions alone, because
+the relative arm--leg geometry at each frame partially encodes the
+gait-cycle phase even without explicit velocities.
+The VAE therefore enforces near-natural arm swing regardless of
+whether $\dot{q}$ is present in the input.
+The legs, however, suffer from the phase ambiguity described above:
+the same knee angle occurs at both stance and swing, and without
+velocity features the VAE cannot distinguish these states.
+The arm thus provides a partial phase cue in the input representation,
+but this indirect coupling is insufficient to fully constrain the legs
+against the competing muscle-effort cost.
+
+\paragraph{Why moment features help.}
+Generalized joint moments represent the net muscular and passive
+effort at each joint and are biomechanically linked to the ground
+reaction forces through the equations of motion.
+Including moments provides the VAE with an implicit force cue: the
+characteristic double-bump of the hip extension moment during stance,
+the knee flexion moment at push-off, and the ankle plantarflexion
+moment are all well-structured patterns that vary predictably over
+the gait cycle.
+A VAE trained on $(q, \dot{q}, M)$ therefore penalises states with
+inconsistent angle--moment combinations---for instance, large ankle
+plantarflexion moments at a time when the ankle is fully
+dorsiflexed---which tightens the indirect constraint on the
+simulated force distribution.
+The ankle plantarflexion moment at push-off is among the largest
+single-joint moments in normal walking~\cite{winter2009}, so
+including the moment group disproportionately constrains ankle
+push-off timing.
+This is consistent with the GRF results:
+\texttt{q\_qdot\_M} and \texttt{q\_qdot\_M\_ankle} achieve walking
+GRF MAE of \SI{0.053}{BW} and \SI{0.060}{BW} respectively without
+any explicit force input (Table~\ref{tab:grf-summary}), because
+the ankle moment constraint enforces the push-off timing that
+generates the characteristic second force hump of the vertical
+GRF~\cite{winter2009}.
+
+\paragraph{Why force features are harder to stabilise.}
+Configurations containing the GRF group~\texttt{F} converge less
+reliably than angle-and-moment configurations
+(Table~\ref{tab:convergence-summary}).
+A key reason is the discontinuous nature of the vertical ground
+reaction force: during the aerial phase of running the vertical GRF
+is exactly zero, while at impact it rises sharply.
+A frame-level VAE that sees many near-zero GRF samples during the
+flight phase but large GRF samples during stance can assign high
+reconstruction error to any OCP node near the ground-contact
+boundary, creating steep gradient cliffs that destabilise the
+collocation solver.
+The heading-invariant lateral aggregation
+$F_{\text{lat}} = \sqrt{F_x^2 + F_z^2}$ removes one degree of
+freedom but does not remove the magnitude discontinuity.
+Addressing this issue would require a temporal prior that models the
+GRF time-series as a whole cycle rather than frame-by-frame; this
+is identified as a direction for future work in
+Section~\ref{sec:disc-future}.
+
+\paragraph{The running--walking performance gap.}
+Running shows larger absolute improvements than walking (absolute
+reductions of \SI{12.78}{\degree} and \SI{6.96}{\degree}
+respectively) but also larger residual errors after the prior is
+applied.
+As discussed in Section~\ref{sec:disc-configuration}, part of the
+walking--running gap is attributable to a ceiling effect: the
+effort-only OCP already produces recognisable walking, and the prior
+refines it.
+Running includes a flight phase, larger joint excursions, and shorter
+contact times; the effort-only OCP converges to a solution that is
+mechanically valid but kinematically unrealistic (notably the large
+swing-phase knee error), and the prior provides a more substantial
+kinematic correction.
+The residual running error of the top-ranked entry ($\SI{4.02}{\degree}$) exceeds
+the walking error ($\SI{2.74}{\degree}$) because running
+kinematics are more sensitive to the weight assigned to each feature
+group and to the clamp settings of the VAE cost.
+
+\paragraph{Latent-space clustering and phase discrimination.}
+A plausible interpretation is that the VAE internalises global
+movement-type differences without explicit supervision: because
+walking and running differ systematically in their joint-angle and
+moment distributions, the reconstruction objective is expected to
+encourage the encoder to assign distinct latent regions to each
+movement type.
+If the dominant systematic variance (gait-cycle phase, locomotion
+speed, limb-load side) is captured in the first few latent
+directions, the higher dimensions would reflect subject-level shape
+variation and individual style differences.
+Under this interpretation, the phase-discrimination mechanism that
+makes joint velocities beneficial would be partly encoded in the
+\texttt{q\_M} model without explicit velocity inputs: the pattern of
+joint angles and moments at each frame partially identifies the
+gait-cycle phase.
+Explicit velocity features (\texttt{qdot}) reinforce this separation
+more directly, explaining the consistent advantage of
+velocity-containing configurations over angle-only or moment-only
+alternatives in Table~\ref{tab:by-input-best}.
+This interpretation is a hypothesis; direct verification would require
+latent-space visualisation or dimensionality analysis, which is not
+performed in this thesis.
+
+% -------------------------------------------------------------------------
+\section{Comparison to the no-VAE baseline and to published references}
+\label{sec:disc-baseline}
+% -------------------------------------------------------------------------
+
+The no-VAE baseline runs the same OCP with $w_{\text{VAE}} = 0$ and
+isolates the contribution of the VAE prior to the simulated motion.
+On the running task the baseline MAE is $\SI{16.80}{\degree}$, so
+the $\SI{4.02}{\degree}$ of the top-ranked entry represents a $76\,\%$
+reduction; on the walking task the baseline MAE is
+$\SI{10.69}{\degree}$ and the $\SI{3.73}{\degree}$ of the top-ranked entry
+represents a $74\,\%$ reduction.
+To put these reductions in context: the gap between the Falisse2019
+reference and the no-VAE baseline is only $\SI{3.42}{\degree}$ on
+running and $\SI{3.23}{\degree}$ on walking.
+Under the present evaluation procedure, the reduction associated with the best VAE-prior cell is larger than the numerical gap between the no-VAE baseline and the Falisse2019 reference. However, this should not be interpreted as a direct method comparison because the models, objectives, training data, and reference-processing assumptions differ.
+
+The comparison to Falisse et~al.~\cite{falisse2019} must be
+interpreted with care.
+Critically, the VAE-prior approach and Falisse et~al.\ are not
+directly comparable in one fundamental respect: the VAE was trained
+on measured human motion-capture data, giving the OCP implicit access
+to empirical kinematic patterns at test time, whereas Falisse et~al.\
+derive motion entirely from physics and effort criteria without
+any reference to recorded movement.
+Part of the improvement observed here therefore reflects the amount of
+kinematic information embedded in the AddBiomechanics training data~\cite{werling2024},
+and not solely the superiority of the aggregation strategy.
+Differences in joint-kinematic outcome additionally reflect
+differences in model complexity, degrees of freedom, muscle--tendon
+parameters, foot--ground contact formulation, and reference
+trajectories.
+
+\paragraph{Context of the Falisse comparison.}
+Falisse et~al.~\cite{falisse2019} use a 3D full-body
+musculoskeletal model with muscle-driven lower limbs and a detailed
+contact formulation, but without a learned prior; their effort
+objective is a sum of squared muscle activations.
+The per-joint comparison in Tables~\ref{tab:perjoint-running} and
+\ref{tab:perjoint-walking} shows that the best VAE cell achieves lower MAE than the Falisse2019 reference under the present evaluation procedure.
+The most striking advantage is the running knee
+($\SI{2.90}{\degree}$ vs $\SI{7.15}{\degree}$): the VAE prior
+implicitly captures the human swing-phase knee-flexion pattern
+through training on velocity-labelled frames from AddBiomechanics~\cite{werling2024},
+whereas an effort-only formulation must discover this pattern from
+the dynamics and contact constraints alone.
+At the same time, the ankle plantarflexion shows a large improvement
+over Falisse2019 on running ($\SI{6.03}{\degree}$ vs
+$\SI{20.69}{\degree}$), suggesting that the AddBiomechanics training
+data~\cite{werling2024} provides strong exemplars of the push-off phase that the prior
+transfers effectively.
+
+\paragraph{GRF comparison.}
+The walking GRF MAE of the top-ranked entry without an explicit GRF input
+(M3 on \texttt{q\_qdot\_M}, $\SI{0.053}{BW}$) falls within
+$11\,\%$ of the Falisse2019 walking GRF MAE of $\SI{0.048}{BW}$,
+and the best F-containing cell (M4 on \texttt{q\_dot\_F}) reaches
+$\SI{0.038}{BW}$; M5 on the same configuration reaches
+$\SI{0.041}{BW}$.
+This suggests that kinematics-informed priors provide an indirect GRF
+constraint that approaches explicitly GRF-informed priors for the
+walking task, while explicit GRF features appear necessary to achieve
+comparable force accuracy on the harder running task.
+
+% -------------------------------------------------------------------------
+\section{Limitations}
+\label{sec:disc-limitations}
+% -------------------------------------------------------------------------
+
+Several limitations should be considered when interpreting the results. First, trajectories
+from IPOPT runs that terminated with \emph{Restoration Failed} or
+\emph{Maximum Iterations Exceeded} were included in the kinematic and GRF comparisons
+when the returned primal iterate contained no \texttt{NaN} entries. No formal feasibility
+screening was applied to these iterates, for example with respect to dynamic defects,
+foot--ground penetration, periodicity errors, bound violations, or objective-value stability.
+The metrics from the nine affected cells, marked with~$*$ in the corresponding tables and
+figures, should therefore be interpreted as indicative rather than as fully validated
+predictive-simulation results.
+
+Second, the simulation scope is limited to the \texttt{gait3d} model and two main
+locomotion conditions: walking at \(\SI{1.33}{\meter\per\second}\) and running at
+\(\SI{2.73}{\meter\per\second}\). It is therefore unclear whether the observed ranking of
+aggregation strategies generalises to other musculoskeletal models, anthropometries,
+pathological gait patterns, or substantially different speeds. The speed sweep in
+Section~\ref{sec:results-speed} provides partial evidence for M3 on
+\texttt{q\_qdot\_M}, but only for one strategy--configuration pair.
+
+Third, the learned prior is frame-wise. The VAE is trained on individual biomechanical
+states and does not explicitly model temporal coupling between consecutive gait frames.
+Temporal consistency is imposed only through the OCP dynamics and constraints. A
+sequence-level prior could therefore be investigated in future work.
+
+Fourth, the ground-reaction-force representation is simplified. The horizontal shear force
+is reduced to its magnitude, which is suitable for straight-line gait but discards directional
+information. This representation would need to be reconsidered for turning, cutting, or
+other tasks with heading changes.
+
+Fifth, the numerical calibration is not exhaustively explored. A single outer prior weight,
+\(w_{\text{VAE}}=10^{3}\), is used for all configurations, and the q-anchor is evaluated
+mainly at \(q^{\ast}=2\). Configuration-specific sweeps of \(w_{\text{VAE}}\) and
+\(q^{\ast}\) could shift the ranking of strategies and should be included in future work.
+
+Finally, the running comparison is not fully controlled. The simulations are compared
+with the Falisse2019 reference at \(\SI{2.73}{\meter\per\second}\) and with the Fukuchi
+HGC mean. Differences in speed, model formulation, and reference processing may
+contribute to the reported MAE values. The comparison should therefore be interpreted
+as an approximate benchmark rather than as direct evidence of general superiority.
+% -------------------------------------------------------------------------
+\section{Implications for future work}
+\label{sec:disc-future}
+% -------------------------------------------------------------------------
+
+\paragraph{Calibrated decoder variance.}
+Combining the heteroscedastic NLL with a post-hoc calibration step
+(for example temperature scaling on a held-out set, or the
+$\beta$-NLL training objective proposed by Seitzer
+\textit{et~al.}~\cite{seitzer2022pitfalls}) would give the M5
+precision a probabilistic interpretation rather than the numerical
+weighting interpretation used here.
+The dedicated variance-network training strategies of Detlefsen
+\textit{et~al.}~\cite{detlefsen2019reliable} are another candidate
+in the same direction.
+The q-anchor mechanism described in Section~\ref{sec:methods-m5}
+would remain available as a numerical calibration step that is
+compatible with such an upstream calibration.
+
+\paragraph{Stabilised surrogates for the NLL cost.}
+A stricter way to use the learned NLL inside an OCP is to replace
+the raw NLL by a bounded surrogate.
+Three concrete options follow from the literature on heteroscedastic
+Gaussian decoders.
+The first is to clip the NLL contribution to a fixed interval
+$[L_{\min},L_{\max}]$ before adding it to the OCP cost.
+The second is to retain only the precision-weighted residual term
+and to detach the precision from the OCP gradient, which removes the
+log-determinant contribution responsible for the negative cost values
+discussed in Section~\ref{sec:disc-m5} and avoids the variance-shrinkage
+instability described by Seitzer \textit{et~al.}~\cite{seitzer2022pitfalls}.
+The third is to express the M5 cost as a held-out anomaly score,
+that is, the per-sample NLL minus the validation-set mean NLL divided
+by the validation-set standard deviation, which uses the validation distribution as an implicit calibration set.
+
+\paragraph{Configuration-specific outer weight.}
+Replacing the global $w_{\text{VAE}}$ by a configuration-specific
+weight would absorb the NLL-baseline differences between VAE variants
+and might recover the calibration meaning that the abandoned
+$c_{\text{ref}}$ subtraction was intended to provide.
+Given the strong sensitivity of the ranked results to the aggregation
+rule demonstrated in this thesis, the interaction between
+$w_{\text{VAE}}$ and the aggregation strategy is a high-priority open
+question for future work.
+
+\paragraph{Sequence-level prior.}
+Extending the prior from single frames to short windows would let the
+network model temporal coupling between consecutive collocation nodes.
+The OCP callback would then have to provide a small temporal context
+(e.g.\ the previous two nodes) per evaluation, at the price of a
+higher input dimensionality.
+This extension would directly address the GRF discontinuity problem
+identified in Section~\ref{sec:disc-features}, where the frame-level
+VAE assigns high reconstruction error to nodes near flight-to-contact
+boundaries.
+
+\paragraph{Hybrid M3$+$M5 weighting.}
+The pattern observed in Chapter~\ref{ch:results}---that M3 has the
+highest joint-kinematic agreement and M5 has the best GRF agreement
+on F-containing configurations---suggests a hybrid scheme in which
+the M3 inverse-RMS scheme is used for the kinematic groups while the
+F-group residual is aggregated by an M5-style learned per-feature
+precision.
+Such a hybrid was not evaluated in this thesis.
+
+\paragraph{Latent-space efficiency and bottleneck calibration.}
+A nonlinear encoder of the size used here (24 latent dimensions,
+two-hidden-layer MLP) has the representational capacity to outperform
+a linear PCA with the same number of components on structured
+biomechanical manifolds; whether the full bottleneck is utilised
+depends on the intrinsic dimensionality of the training distribution.
+If only a small number of latent directions carry the dominant
+systematic variance (gait-cycle phase, speed, limb-load side), the
+remaining dimensions encode residual subject-specific variation and
+contribute little gradient signal to the OCP.
+A smaller bottleneck would concentrate the reconstruction penalty into
+fewer OCP directions and could improve gradient conditioning, while
+a training strategy that up-weights walking frames---for instance
+importance-weighting proportional to the inverse of the per-category
+frame count---could alleviate the run-dominated calibration of the
+variance decoder and make the NLL prior more reliably applicable
+across both locomotion tasks.
+
+% -------------------------------------------------------------------------
+\section{Concluding remark}
+\label{sec:disc-conclusion}
+% -------------------------------------------------------------------------
+
+The four MSE strategies M1--M4 correspond to four different choices
+for the scalarisation of the same vector-valued VAE reconstruction
+residual, ranging from a fixed-scale reference (M1) to group-level
+data information (M2), model-specific residual statistics with
+absolute calibration (M3), and per-feature granularity (M4).
+M5 additionally replaces the MSE variant with a heteroscedastic
+NLL-trained decoder whose learned, state-dependent precision serves
+as a per-feature weighting.
+The methodological contribution of this thesis lies not only in
+defining these costs but also in the calibration and stabilisation
+steps required to make them differentiable and numerically usable
+inside the OCP solver.
+
+Three converging findings emerge from the experimental matrix.
+First, the aggregation strategy is itself a primary determinant of
+gait quality: the spread of Joint Scores across M1--M4 on a fixed
+configuration rivals the spread across configurations within a single
+strategy.
+Second, M3 (inverse-RMS with q-anchor) achieves the best single Joint
+Score ($\SI{3.88}{\degree}$) and improves over the no-VAE baseline
+on all eight configurations, while M2 (group data scale) achieves
+all-Optimal convergence (8/8 IPOPT-Optimal on the running task) but
+contributes no top-ten cells.
+Third, configurations containing joint velocity (\texttt{qdot})
+consistently outperform posture-only configurations, explained by the
+phase-disambiguation property of joint velocities in the gait cycle.
+
+The results support the central hypothesis that a learned prior
+trained from measured human movement can improve both the biological
+plausibility and the accuracy of predictive gait simulations.
+The practical recommendation is to use the M3 strategy with input
+configuration $(q, \dot{q}, M)$ as a starting point for walking and
+running simulations, and to investigate M4 on
+\texttt{q\_qdot\_M\_ankle} as an alternative when ankle mechanics are
+the primary outcome.
+This recommendation is conditional: the q-anchor value $q^{\ast}=2$
+has not been systematically swept, all results are obtained with a
+single musculoskeletal model at two fixed speeds, and the VAE's access
+to measured kinematic data at training time means that the comparison
+with data-free predictive simulations such as Falisse et~al.\ is
+structurally uncontrolled.
+Extending these conclusions to other models, different speeds,
+pathological gait, or task variations (turning, stair climbing)
+requires further investigation.

@@ -1,0 +1,620 @@
+\chapter{Methods}
+\label{ch:methods}
+
+\section{Overview of methodology}
+\label{sec:methods-overview}
+
+This chapter describes the complete pipeline used to evaluate VAE-based biomechanical priors in predictive gait simulation. The work has four parts. First, biomechanical data are prepared and converted into input vectors for the VAE. Second, VAE models are trained with either an MSE reconstruction loss or a heteroscedastic Gaussian NLL loss. Third, the trained VAE is inserted into the BioMAC-Sim-Toolbox~\cite{koelewijn2025biomacsimtoolbox} optimal-control problem as an additional soft cost. Fourth, the resulting walking and running simulations are evaluated against reference data and a no-VAE baseline.
+
+The main methodological variable is the aggregation strategy. At each collocation node, the VAE produces a vector-valued reconstruction residual. The optimal-control problem requires a scalar objective term, so this residual must be reduced to one number. Five strategies, M1--M5, are compared. M1--M4 use the same MSE-trained VAE and differ only in residual scaling. M5 uses the NLL-trained VAE and treats the predicted variance as a learned, state-dependent weighting term. All other parts of the simulation pipeline are kept fixed as far as possible.
+
+The remainder of the chapter is organised as follows. Section~\ref{sec:msk_ocp} describes the musculoskeletal model and optimal-control formulation. Section~\ref{sec:methods-data} describes the data-processing pipeline and the construction of the VAE input spaces. Section~\ref{sec:vae_architecture} introduces the VAE architecture and training losses. Section~\ref{sec:methods-strategies} defines the five residual-aggregation strategies. Section~\ref{sec:methods-sim} describes the coupling of the learned prior to the OCP and the simulation experiments. Section~\ref{sec:methods-eval} defines the evaluation metrics.
+
+\section{Musculoskeletal Model and Optimal-Control Formulation}
+\label{sec:msk_ocp}
+
+A musculoskeletal model represents the human body as a mechanical system consisting of rigid body segments connected by joints and actuated by muscles or generalized torques. Figure~\ref{fig:gait_phases_msk} illustrates the five canonical stance phases of the walking gait cycle and identifies the four biomechanical variable groups central to this thesis: the generalized coordinates \(q\) (joint angles), the generalized velocities \(\dot{q}\), the joint moments \(M\) (shown as \(M_\text{hip}\), \(M_\text{knee}\), and \(M_\text{ankle}\)), and the ground-reaction-force vector \(F\). These groups define the eight input configurations evaluated in Chapter~\ref{ch:results}.
+
+\begin{figure}[tb]
+  \centering
+  \includegraphics[width=0.98\linewidth]{Bilder/gait_phases_msk.png}
+  \caption{Five stance phases of walking and the biomechanical variables used in this thesis: $q$, $\dot{q}$, $\ddot{q}$, $M$, and $F$. Scientific content based on standard gait biomechanics and the BioMAC-Sim-Toolbox formulation~\cite{winter2009,koelewijn2025biomacsimtoolbox}; schematic created with ChatGPT~(GPT-4o).}
+  \label{fig:gait_phases_msk}
+\end{figure}
+
+The model configuration is fully described by generalized coordinates \(q \in \mathbb{R}^{n_q}\), where \(n_q\) is the number of degrees of freedom. In this thesis, \(q\) contains global pelvis coordinates as well as internal joint angles. The corresponding generalized velocities are denoted by \(\dot{q} \in \mathbb{R}^{n_q}\), and generalized accelerations by \(\ddot{q} \in \mathbb{R}^{n_q}\). Joint moments or generalized torques are denoted by \(M\), and ground-reaction-force-related variables by \(F\). At a conceptual level, the equations of motion of a multibody musculoskeletal model can be written as:
+\begin{equation}
+    \mathcal{M}(q)\ddot{q} + h(q,\dot{q}) = \tau(q,\dot{q},u) + J_c(q)^\top \lambda,
+    \label{eq:multibody_dynamics}
+\end{equation}
+where \(\mathcal{M}(q)\) is the mass matrix, \(h(q,\dot{q})\) collects gravitational, Coriolis, centrifugal, and passive forces, \(u\) denotes the control variables, \(\tau(q,\dot{q},u)\) represents the generalized forces produced by muscles or actuators, \(J_c(q)\) is the contact Jacobian, and \(\lambda\) represents contact forces between the foot and the ground. Equation~\eqref{eq:multibody_dynamics} expresses the physical requirement that the accelerations of the model must be consistent with the applied internal and external forces. In the numerical OCP, these dynamics are imposed together with muscle--tendon, joint-limit, contact, periodicity, and task constraints.
+
+Predictive gait simulation treats gait generation as an optimal-control problem. Instead of prescribing measured joint trajectories, the OCP searches for the state trajectory \(y(t)\), control trajectory \(u(t)\), and possibly the movement duration \(T\) that minimize a cost function while satisfying the dynamics and constraints. Here, \(y(t)\) denotes the full model state at time \(t\), \(u(t)\) denotes the controls, and \(T\) is the duration of the simulated half gait cycle. The continuous-time problem can be written in the general form
+\begin{equation}
+\begin{aligned}
+    \min_{y(t),u(t),T} \quad & J = \sum_{j=1}^{n_c} w_j \int_0^T c_j(y(t),u(t))\,dt + c_f(y(T)) \\
+    \text{s.t.} \quad & f(y(t),\dot{y}(t),u(t)) = 0, \qquad t \in [0,T], \\
+    & y_L \leq y(t) \leq y_U, \qquad u_L \leq u(t) \leq u_U, \\
+    & g(y(t),u(t)) \leq 0, \qquad b(y(0),y(T),T) = 0 .
+\end{aligned}
+\label{eq:continuous_ocp}
+\end{equation}
+In this formulation, \(c_j\) represents the \(j\)-th performance criterion, for example muscle effort or joint loading; \(w_j\) is the corresponding weighting factor; \(n_c\) is the total number of integral objective terms; and \(c_f\) denotes a task-specific terminal objective evaluated at the final time step. The function \(f\) contains the implicit system dynamics, while \(y_L\), \(y_U\), \(u_L\), and \(u_U\) are lower and upper bounds on the states and controls. The inequality constraints \(g\) represent additional restrictions such as contact or actuator limits, and the boundary constraints \(b\) enforce task requirements such as symmetry, periodicity, and prescribed average speed.
+
+The continuous-time problem is solved by direct collocation. In direct collocation, the time interval is divided into \(N\) collocation nodes, and the continuous trajectories are approximated by their values at these nodes. The OCP is thereby transformed into a finite-dimensional nonlinear programming problem (NLP),
+\begin{equation}
+\begin{aligned}
+    \min_{Y,U,T} \quad & J_N = \sum_{j=1}^{n_c} w_j \sum_{k=1}^{N} c_j(y_k,u_k)\Delta t + c_f(y_N) \\
+    \text{s.t.} \quad & f_d(y_k,y_{k+1},u_k,u_{k+1},\Delta t) = 0, \qquad k=1,\ldots,N-1, \\
+    & y_L \leq y_k \leq y_U, \qquad u_L \leq u_k \leq u_U, \\
+    & g_k(y_k,u_k) \leq 0, \qquad b(Y,T)=0 .
+\end{aligned}
+\label{eq:discrete_ocp}
+\end{equation}
+Here, \(Y = \{y_k\}_{k=1}^{N}\) and \(U = \{u_k\}_{k=1}^{N}\) are the discrete state and control trajectories, \(\Delta t = T/(N-1)\) is the time step, and \(f_d\) denotes the discrete collocation equations. In this thesis, the gait simulations are solved over one half gait cycle using \(N=50\) collocation nodes, and the full gait cycle is reconstructed by symmetry. This reduces computational cost while preserving the periodic structure of walking and running. Figure~\ref{fig:collocation_nodes} illustrates this discretisation schematically.
+
+\begin{figure}[tb]
+  \centering
+  \includegraphics[width=0.95\linewidth]{Bilder/collocation_nodes.png}
+  \caption{Direct-collocation discretisation of the half gait cycle used in the predictive optimal-control problem. Based on direct-collocation gait-simulation methods~\cite{degroote2016,nitschke2020,koelewijn2025biomacsimtoolbox}; schematic created with ChatGPT~(GPT-4o).}
+  \label{fig:collocation_nodes}
+\end{figure}
+
+The baseline predictive simulation minimizes effort-related objective terms. Since the musculoskeletal model used in this study is not a fully torque-actuated model, separate objective terms are required for the two actuator types present in the model. The lower-limb and trunk motion is primarily generated by muscle-tendon units, whereas the upper-limb degrees of freedom are actuated by ideal generalized torque actuators. Therefore, the baseline effort objective is written as
+\begin{equation}
+    J_{\text{effort}} = w_{\text{act}}J_{\text{act}} + w_{\text{tor}}J_{\text{tor}},
+    \label{eq:effort_objective}
+\end{equation}
+where \(J_{\text{act}}\) penalizes muscle activation, \(J_{\text{tor}}\) penalizes generalized torque magnitudes, and \(w_{\text{act}}\) and \(w_{\text{tor}}\) are the corresponding objective weights.
+
+The activation effort term is computed as
+\begin{equation}
+    J_{\text{act}} =
+    \frac{1}{N\,\|v\|^2}
+    \sum_{k=1}^{N}\sum_{m=1}^{n_m} V_m a_{m,k}^{2},
+    \label{eq:activation_effort}
+\end{equation}
+where \(v\) is the prescribed average forward speed, \(N\) is the number of collocation nodes, \(n_m\) is the number of muscles, \(V_m\) is the muscle-volume weight of muscle \(m\), and \(a_{m,k}\) is the activation of muscle \(m\) at collocation node \(k\). In the present model, this term mainly regularizes the biological muscle-tendon units spanning the lower limbs and trunk.
+
+The torque effort term is computed as
+\begin{equation}
+    J_{\text{tor}} =
+    \frac{1}{N}
+    \sum_{k=1}^{N}\sum_{r=1}^{n_\tau} \omega_r \tau_{r,k}^{2},
+    \label{eq:torque_effort}
+\end{equation}
+where \(n_\tau\) is the number of generalized torque actuators, \(\omega_r\) is the weight of torque actuator \(r\), and \(\tau_{r,k}\) is the corresponding generalized torque at node \(k\). In this model, the generalized torque actuators are used for the arm, elbow, and forearm degrees of freedom. This term is therefore required to prevent the optimizer from using the ideal upper-limb torque actuators without cost. Figure~\ref{fig:effort_terms} illustrates both effort terms visually.
+
+\begin{figure}[tb]
+  \centering
+  \subfigure[Muscle activation effort \(J_{\text{act}}\): summed squared activations weighted by muscle volume \(V_m\) across all collocation nodes.]{
+    \includegraphics[width=0.47\linewidth]{Bilder/activation_effort.png}
+  }
+  \hfill
+  \subfigure[Torque effort \(J_{\text{tor}}\): summed squared ideal torques at the shoulder, elbow, and forearm actuators across all collocation nodes.]{
+    \includegraphics[width=0.47\linewidth]{Bilder/torque_effort.png}
+  }
+  \caption{Baseline effort objective terms for muscle activations and ideal joint torques. Based on the BioMAC-Sim-Toolbox predictive-simulation formulation~\cite{koelewijn2025biomacsimtoolbox}; schematic created with ChatGPT~(GPT-4o).}
+  \label{fig:effort_terms}
+\end{figure}
+
+The actuator structure of the model is summarized in Table~\ref{tab:model_actuation}. The pelvis coordinates represent the floating base of the model and are not directly actuated by individual muscles or ideal torque actuators. Their motion results from the coupled full-body dynamics, ground contact forces, muscle forces, and kinematic constraints.
+
+\begin{table}[htb]
+    \centering
+    \caption{Actuation structure of the musculoskeletal model used in the predictive simulation.}
+    \label{tab:model_actuation}
+    \begin{tabular}{p{3.8cm}p{4cm}p{5.5cm}}
+        \hline
+        Model coordinates & Actuation type & Objective-function term \\
+        \hline
+        Pelvis/root coordinates
+        & Floating-base coordinates
+        & Not directly penalized as actuator effort \\
+
+        Lower-limb coordinates
+        & Muscle-tendon units
+        & Muscle activation effort, \(J_{\text{act}}\) \\
+
+        Lumbar/trunk coordinates
+        & Muscle-tendon units
+        & Muscle activation effort, \(J_{\text{act}}\) \\
+
+        Arm, elbow, and forearm coordinates
+        & Ideal generalized torque actuators
+        & Torque effort, \(J_{\text{tor}}\) \\
+        \hline
+    \end{tabular}
+\end{table}
+
+Consequently, the effort objective reflects the dual actuation strategy of the hybrid model. The cost function minimizes muscle activations to represent the physiological effort of the lower-limb and trunk musculature, alongside a torque penalty that limits the use of ideal torque-driven upper-limb and reserve actuators. These combined effort terms constitute the base predictive objective, which is then augmented by the learned prior.
+
+\section{Data processing pipeline}
+\label{sec:methods-data}
+
+\subsection{Training dataset}
+
+The learned prior is trained using the AddBiomechanics dataset~\cite{werling2024}. AddBiomechanics contains processed musculoskeletal motion data, including joint positions, joint velocities, generalized joint moments, and ground-reaction forces. These quantities are suitable for this thesis because they provide examples of human movement that have already been processed into a musculoskeletal-model representation. The dataset also allows the prior to be trained not only on posture but also on movement and force related variables. Only variables compatible with the gait model used in the OCP are included. The internal posture representation consists of 27 non-pelvis joint degrees of freedom. The six pelvis degrees of freedom, corresponding to global translation and rotation of the pelvis, are excluded.(see Table~\ref{tab:dof_list}) This choice follows the same motivation as Zhao's VAE pose prior: the pelvis coordinates describe where the body is in the world, whereas the prior should describe internal body posture and coordination~\cite{zhaoReport}.
+
+\begin{table}[htbp]
+\centering
+\caption{List of 27 degrees of freedom with index used to represent the body configuration.}
+\label{tab:dof_list}
+\begin{tabular}{|l|l|l|}
+\hline
+\textbf{Right Side} & \textbf{Left Side} & \textbf{Other} \\
+\hline
+1. hip\_flexion\_r     & 8. hip\_flexion\_l      & 15. lumbar\_extension \\
+2. hip\_adduction\_r   & 9. hip\_adduction\_l    & 16. lumbar\_bending \\
+3. hip\_rotation\_r    & 10. hip\_rotation\_l    & 17. lumbar\_rotation \\
+4. knee\_angle\_r      & 11. knee\_angle\_l      &  \\
+5. ankle\_angle\_r     & 12. ankle\_angle\_l     &  \\
+6. subtalar\_angle\_r  & 13. subtalar\_angle\_l  &  \\
+7. mtp\_angle\_r       & 14. mtp\_angle\_l       &  \\
+18. arm\_flex\_r       & 23. arm\_flex\_l        &  \\
+19. arm\_add\_r        & 24. arm\_add\_l         &  \\
+20. arm\_rot\_r        & 25. arm\_rot\_l         &  \\
+21. elbow\_flex\_r     & 26. elbow\_flex\_l      &  \\
+22. pro\_sup\_r        & 27. pro\_sup\_l         &  \\
+\hline
+\end{tabular}
+\end{table}
+
+The dataset is split 80 / 20 into a training set and a validation set using a fixed random seed. The same split is reused by the offline routine that computes the residual statistics for strategy M3 (Section 2.3.4), so that the residual statistics are measured on the same samples on which the VAE was trained.
+
+\subsection{Biomechanical Variables}
+\label{sec:methods-force-agg}
+
+The notation used for the input variables is as follows. Joint angles are denoted by \(q\), joint velocities by \(\dot{q}\), generalized joint moments by \(M\), ankle moments by \(M_{\text{ankle}}\), and ground-reaction-force-related features by \(F\). Joint angles and velocities are included for the 27 non-pelvis degrees of freedom. Generalized joint moments are treated analogously to the corresponding joint-angle coordinates. The ankle-moment input contains only the right and left ankle moment, so it adds two variables to the 27-dimensional joint-angle vector. Ground reaction forces are reduced from a per-foot 3-vector to a per-foot 2-vector composed of the vertical force $F_y$ and the horizontal shear magnitude
+\begin{equation}
+  F_{\text{lat}} \;=\; \sqrt{F_x^2 + F_z^2 + \epsilon_F},
+  \qquad \epsilon_F = 10^{-8}.
+  \label{eq:methods-grf-eps}
+\end{equation}
+where \(F_x\) and \(F_z\) are the horizontal components of the ground-reaction force. The choice of the magnitude rather than the raw $(F_x, F_z)$ pair removes the heading dependence of the horizontal shear: rotating the locomotion direction in the lab frame leaves $F_{\text{lat}}$ invariant. The small additive constant $\epsilon_F$ removes the non-differentiability of the Euclidean norm at zero shear; this is necessary because the OCP solver back-propagates through this expression and the gradient of the norm is undefined at the origin. The smoothing introduces a magnitude error below~\SI{e-4}{body\text{-}weight}, which is well below the measurement noise of typical gait force plates.
+
+For each model type, the selected variables are concatenated into an input vector \(x \in \mathbb{R}^{D}\), where \(D\) is the input dimension. Table~\ref{tab:vae_input_spaces} lists all input configurations. The table is part of the experimental design: each row corresponds to one input or input space from the VAE model that is trained and evaluated separately.
+
+\begin{table}[htbp]
+\centering
+\caption{Input configurations used to train the biomechanical VAE priors. The column ``model type'' gives the shorthand label used in the thesis. The column ``input variables'' defines the biomechanical variables concatenated into the VAE input vector \(x\). Here, \(q\) denotes the 27 non-pelvis joint angles, \(\dot{q}\) denotes the corresponding 27 joint velocities, \(M\) denotes the corresponding 27 generalized joint moments, \(M_{\text{ankle}}\) denotes the two ankle joint moments, and \(F\) denotes the four normalized ground-reaction-force features defined in Equation~\eqref{eq:methods-grf-eps}. The column \(D\) gives the total dimension of the resulting input vector.}
+\label{tab:vae_input_spaces}
+\begin{tabular}{lll}
+\toprule
+\textbf{Model type} & \textbf{Input variables} & \(\boldsymbol{D}\) \\
+\midrule
+\(q\) & joint angles & 27 \\
+\(q,\dot{q}\) & joint angles, joint velocities & 54 \\
+\(q,M_{\text{ankle}}\) & joint angles, ankle moments & 29 \\
+\(q,F\) & joint angles, ground-reaction-force features & 31 \\
+\(q,\dot{q},M_{\text{ankle}}\) & joint angles, joint velocities, ankle moments & 56 \\
+\(q,\dot{q},F\) & joint angles, joint velocities, ground-reaction-force features & 58 \\
+\(q,M\) & joint angles, joint moments & 54 \\
+\(q,\dot{q},M\) & joint angles, joint velocities, joint moments & 81 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Per-feature normalisation and standardisation}
+\label{sec:methods-norm}
+
+Forces and joint moments are first reduced to subject-independent dimensionless quantities so that the prior does not learn inter-subject anthropometric variability:
+\begin{equation}
+  \widetilde{F} = \frac{F}{m g}, \qquad
+  \widetilde{\tau} = \frac{\tau}{m g h},
+  \label{eq:methods-norm}
+\end{equation}
+with $m$ and $h$ the per-subject mass and height and $g = \SI{9.81}{\meter\per\second\squared}$. Joint coordinates and velocities are kept in their natural units (radians and~\si{\radian\per\second}).
+
+After these per-quantity rescalings, every feature is standardised by a per-feature mean and standard deviation computed once on the training split:
+\begin{equation}
+  \tilde{x}_i = \frac{x_i - \mu_i}{\sigma_i}.
+  \label{eq:standardization}
+\end{equation}
+where \(\mu_i\) and \(\sigma_i\) are the mean and standard deviation of feature \(i\) in the training data. The same \(\mu_i\) and \(\sigma_i\) are used during OCP simulation. This is necessary because the VAE is trained in normalized feature space; using different normalization during simulation would make the reconstruction error inconsistent with the training objective. Standardization is especially important in this thesis because the input vectors may mix radians, radians per second, normalized moments, and normalized force quantities.
+
+\section{Variational Autoencoder Model}
+\label{sec:vae_architecture}
+
+A variational autoencoder is a latent-variable neural network model that learns a low-dimensional probabilistic representation of high-dimensional data. Neural networks and representation learning are standard tools in modern machine learning~\cite{goodfellow2016deep}. A VAE differs from a deterministic autoencoder because it maps each input to a probability distribution in latent space rather than to a single latent vector~\cite{kingma2014autoencoding,rezende2014stochastic}. This makes it suitable for learning a smooth distribution of plausible biomechanical states: nearby points in latent space should decode similar movement patterns, and unusual inputs are expected to be reconstructed less accurately.
+
+For an input vector \(\tilde{x} \in \mathbb{R}^{D}\), the encoder predicts the mean and variance of an axis-aligned Gaussian distribution in a latent space of dimension \(d_z\):
+\begin{equation}
+    q_\phi(z\mid \tilde{x}) = \mathcal{N}\left(\mu_\phi(\tilde{x}),\operatorname{diag}\left(\sigma_\phi^2(\tilde{x})\right)\right).
+    \label{eq:vae_encoder}
+\end{equation}
+Here, \(z \in \mathbb{R}^{d_z}\) is the latent variable, \(\phi\) denotes the trainable encoder parameters, \(\mu_\phi(\tilde{x})\) is the encoder mean, and \(\sigma_\phi^2(\tilde{x})\) is the encoder variance. During training, a latent sample is obtained using the reparameterization trick,
+\begin{equation}
+    z = \mu_\phi(\tilde{x}) + \sigma_\phi(\tilde{x}) \odot \epsilon, \qquad \epsilon \sim \mathcal{N}(0,I),
+    \label{eq:reparameterization}
+\end{equation}
+where \(\epsilon\) is a standard normal random vector, \(I\) is the identity matrix, and \(\odot\) denotes element-wise multiplication. This formulation allows gradients to be propagated through the sampling step during training.
+
+The decoder maps the latent variable back to the normalized input space. For the standard reconstruction model, the decoder outputs only the reconstruction mean,
+\begin{equation}
+    \hat{x} = \mu_\theta(z),
+    \label{eq:vae_decoder_mse}
+\end{equation}
+where \(\theta\) denotes the trainable decoder parameters. For the negative-log-likelihood variant, the decoder outputs both a reconstruction mean and a per-feature variance,
+\begin{equation}
+    p_\theta(\tilde{x}\mid z) = \mathcal{N}\left(\mu_\theta(z),\operatorname{diag}\left(\sigma_\theta^2(z)\right)\right),
+    \label{eq:vae_decoder_nll}
+\end{equation}
+where \(\sigma_\theta^2(z)\) represents the decoder's estimated reconstruction uncertainty for each feature. At OCP-time inference the stochastic reparameterisation step is replaced by the encoder mean,
+\begin{equation}
+  \mathbf{z} \;=\; \boldsymbol{\mu}_\phi(\tilde{\mathbf{x}}),
+  \label{eq:methods-detinf}
+\end{equation}
+so that the cost is a deterministic and differentiable function of the input. This is necessary because the IPOPT solver requires a deterministic objective and a smooth gradient. All VAE models in this thesis use the same network capacity so that differences in simulation results can be attributed to the input variables or the loss formulation rather than to differences in architecture. The encoder is a fully connected multilayer perceptron that maps the \(D\)-dimensional input to a hidden representation with 512 units and then to the latent mean and log-variance. The decoder maps the latent vector back to a 512-dimensional hidden representation and then to the output vector. The latent dimension is set to \(d_z=24\), the activation function is LeakyReLU, and dropout with probability \(p=0.1\) is used during training. For the negative-log-likelihood variant, the decoder has two output heads: one for \(\mu_\theta(z)\) and one for \(\log\sigma_\theta^2(z)\). The same architecture is used for all input dimensions listed in Table~\ref{tab:vae_input_spaces}.
+
+\begin{table}[htbp]
+\centering
+\caption{VAE architecture used for all biomechanical prior models. The input dimension \(D\) depends on the selected biomechanical variables and is listed in Table~\ref{tab:vae_input_spaces}. The latent dimension \(d_z\) is fixed to 24 for all experiments. The standard VAE outputs only the reconstruction mean \(\mu_\theta(z)\), whereas the heteroscedastic NLL variant outputs both \(\mu_\theta(z)\) and the feature-wise log-variance \(\log\sigma_\theta^2(z)\).}
+\label{tab:vae_architecture}
+\begin{tabular}{lll}
+\toprule
+\textbf{Component} & \textbf{Mapping} & \textbf{Additional settings} \\
+\midrule
+Encoder hidden layer & \(D \rightarrow 512\) & LeakyReLU, dropout \(p=0.1\) \\
+Latent mean head & \(512 \rightarrow d_z\) & \(d_z=24\) \\
+Latent log-variance head & \(512 \rightarrow d_z\) & \(d_z=24\) \\
+Decoder hidden layer & \(d_z \rightarrow 512\) & LeakyReLU, dropout \(p=0.1\) \\
+Decoder mean head & \(512 \rightarrow D\) & used in both loss strategies \\
+Decoder log-variance head & \(512 \rightarrow D\) & used only in NLL training \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Figure~\ref{fig:vae_architecture_training} summarises the training-time data flow for both variants.
+
+\begin{figure}[tb]
+  \centering
+  \includegraphics[width=0.98\linewidth]{Bilder/vae_architecture_training.png}
+  \caption{Training pipeline of the biomechanical VAE. Based on the VAE formulation of Kingma and Welling~\cite{kingma2014autoencoding} and Rezende et al.~\cite{rezende2014stochastic}; schematic created with ChatGPT~(GPT-4o).}
+  \label{fig:vae_architecture_training}
+\end{figure}
+
+The VAE is trained by minimizing a reconstruction term together with a Kullback--Leibler divergence term. The KL term regularizes the encoder distribution toward a standard normal prior in latent space:
+\begin{equation}
+    \mathcal{L}_{\text{KL}} = D_{\text{KL}}\left(q_\phi(z\mid\tilde{x})\,\|\,\mathcal{N}(0,I)\right),
+    \label{eq:kl_loss}
+\end{equation}
+where \(D_{\text{KL}}\) denotes the Kullback--Leibler divergence. The complete loss has the form
+\begin{equation}
+    \mathcal{L}_{\text{VAE}} = \mathcal{L}_{\text{rec}} + \beta\mathcal{L}_{\text{KL}},
+    \label{eq:vae_total_loss}
+\end{equation}
+where \(\mathcal{L}_{\text{rec}}\) is the reconstruction loss and \(\beta\) controls the strength of the KL regularization. In all experiments, \(\beta=1.0\). The two training strategies compared in this thesis differ in how \(\mathcal{L}_{\text{rec}}\) is defined.
+
+\subsection{Training losses}
+\label{sec:methods-losses}
+
+Two VAE variants are trained with different reconstruction losses while sharing the same architecture and the same training schedule.
+\paragraph{MSE variant (used by M1--M4).}
+The reconstruction loss is the per-feature mean-squared error in standardised space:
+\begin{equation}
+  \mathcal{L}_{\text{MSE}}
+  \;=\;
+  \frac{1}{D}\sum_{i=1}^{D}
+    \bigl(\tilde{x}_i - \mu_{\theta,i}(\mathbf{z})\bigr)^{2}
+  + \beta\,D_{\text{KL}}\!\bigl(q_\phi(\mathbf{z}\mid\tilde{\mathbf{x}})
+    \,\|\, p(\mathbf{z})\bigr),
+\end{equation}
+with $\beta = 1$ (standard ELBO).
+
+\paragraph{NLL variant (used by M5).}
+The reconstruction loss is the heteroscedastic Gaussian negative log-likelihood:
+\begin{equation}
+  \mathcal{L}_{\text{NLL}}
+  =
+  \frac{1}{D}\sum_{i=1}^{D}\frac{1}{2}\!\left[
+    \log\sigma_{\theta,i}^{2}(\mathbf{z})
+    +
+    \frac{(\tilde{x}_i-\mu_{\theta,i}(\mathbf{z}))^{2}}
+         {\sigma_{\theta,i}^{2}(\mathbf{z})}
+  \right]
+  + \beta D_{\text{KL}}.
+  \label{eq:methods-Lnll}
+\end{equation}
+For each input \(\tilde{x}\), the decoder predicts a reconstruction mean \(\mu_\theta(z)\) and a reconstruction variance \(\sigma_\theta^2(z)\).
+% need to explain what variables mean
+All models are trained with the Adam optimiser~\cite{kingma2014adam} ($\text{lr}=10^{-3}$, batch size 256, 100 epochs). The decoder log-variance is clamped to $[-7,\,7]$ during training, and gradient clipping with global $L_2$-norm $1.0$ is applied. These stabilizations prevent the model from exploiting the variance predictions. They stop the variance from inflating to hide large reconstruction errors, and prevent it from collapsing to zero when errors are small~\cite{seitzer2022pitfalls,detlefsen2019reliable}.
+
+Figure~\ref{fig:vae_mse_nll} illustrates the practical difference between the two variants: the MSE VAE outputs a single mean trajectory, while the NLL VAE additionally produces per-feature uncertainty bands that reflect how confidently each biomechanical variable is reconstructed.
+
+\begin{figure}[tb]
+  \centering
+  \includegraphics[width=0.85\linewidth]{Bilder/vae_mse_vs_nll.png}
+  \caption{Comparison of the MSE and heteroscedastic NLL VAE variants. Based on VAE training and heteroscedastic uncertainty modelling~\cite{kingma2014autoencoding,seitzer2022pitfalls,detlefsen2019reliable}; schematic created with ChatGPT~(GPT-4o).}
+  \label{fig:vae_mse_nll}
+\end{figure}
+
+\subsection{Aggregation strategies}
+\label{sec:methods-strategies}
+All other components of the pipeline---model anthropometry, OCP discretisation, baseline objective, training schedule, evaluation metrics---are held fixed across the experiments so that observed differences can be attributed to the aggregation rule.
+
+At OCP-time, the stochastic sampling used during training is replaced by a deterministic encoder mean pass (Eq.~\ref{eq:methods-detinf}), so that the reconstruction cost is smooth and differentiable for IPOPT. Figure~\ref{fig:vae_ocp_inference} shows this inference pipeline.
+
+\begin{figure}[htb]
+  \centering
+  \includegraphics[width=0.98\linewidth]{Bilder/vae_ocp_inference.png}
+  \caption{Deterministic VAE inference inside the optimal-control problem. Based on VAE inference and direct-collocation simulation~\cite{kingma2014autoencoding,koelewijn2025biomacsimtoolbox}; schematic created with ChatGPT~(GPT-4o).}
+  \label{fig:vae_ocp_inference}
+\end{figure}
+
+At collocation node $k$, the VAE input is reconstructed and the residual is
+\begin{equation}
+  r_k = \tilde{x}_k - \hat{x}_k.
+\end{equation}
+The key question is how this residual vector should be turned into the scalar cost $\ell_{\text{VAE},k}$ used by the OCP. Table~\ref{tab:strategy_overview} summarises the five strategies.
+
+\begin{table}[tb]
+\centering
+\caption{Overview of the five VAE-prior aggregation strategies.}
+\label{tab:strategy_overview}
+\small
+\begin{tabular}{llll}
+\toprule
+Strategy & VAE variant & Weighting idea & Main risk \\
+\midrule
+M1 & MSE & fixed reference scaling & not adapted to residual quality \\
+M2 & MSE & group-level data scale & heuristic scale choice \\
+M3 & MSE & group inverse-RMS with q-anchor & empirical anchor needed \\
+M4 & MSE & per-feature inverse standard deviation & large scale spread \\
+M5 & NLL & learned state-dependent precision & variance calibration and conditioning \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+For M1--M4, the generic cost is
+\begin{equation}
+  \ell_{\text{VAE},k}^{(m)} = \frac{1}{D}\sum_{i=1}^{D}\left(s_i^{(m)}r_{k,i}\right)^2, \qquad m\in\{1,2,3,4\}.
+  \label{eq:methods-weighted-mse}
+\end{equation}
+Because the scale factor is squared in the cost, large scale factors can strongly affect the OCP gradient. This is important for M3 and M5, where well-reconstructed groups can receive large weights.
+
+All other components of the pipeline---model anthropometry, OCP discretisation, baseline objective, training schedule, evaluation metrics---are held fixed across the experiments so that observed differences can be attributed to the aggregation rule.
+
+\subsection{M1: fixed reference scaling}
+\label{sec:methods-m1}
+
+M1 is the reference MSE strategy. It follows the idea of a fixed reconstruction penalty and does not use model-specific residual statistics. Its role is to provide a simple baseline for the more adaptive strategies.
+
+\subsubsection{Strategy M2: group-level data-scale weighting}
+\label{sec:methods-m2}
+
+For every feature group~$G$ (the 27 q-coordinates, the four GRF components, the 27 joint moments, etc.), define the group scale factor as the smallest per-feature training standard deviation observed in the group:
+\begin{equation}
+  s_i^{(2)}
+  \;=\;
+  \min_{j\in G(i)}\,\sigma_j,
+  \qquad i \in G.
+\end{equation}
+The strategy uses information already stored in the per-feature \texttt{StandardScaler}, namely the per-group dispersion of the data. The minimum is a conservative summary: it makes the noisiest feature in each group the one that effectively sets the scale, so that low-variance features cannot inflate the cost. For example, toe-angle variables such as \texttt{mtp\_angle\_r} and \texttt{mtp\_angle\_l} often have small variance, but should not dominate the cost relative to larger joint motions. This is a group-level data-scale multiplier; it should not be described as inverse-variance weighting. The strategy reasons about the \emph{data}, not about the \emph{model}; a group with low data variability can still be reconstructed poorly by the VAE. Strategy M3 addresses this gap.
+
+\subsubsection{Strategy M3: group inverse-RMS weighting with q-anchor}
+\label{sec:methods-m3}
+
+Let $r_{n,i}$ denote the per-feature reconstruction residual on training sample~$n$. Define the per-group residual root-mean-square as
+\begin{equation}
+  \mathrm{RMS}_{G}
+  \;=\;
+  \sqrt{
+    \frac{1}{N_{\text{tr}}\,|G|}
+    \sum_{n=1}^{N_{\text{tr}}}\sum_{i\in G} r_{n,i}^{\,2}
+  }.
+  \label{eq:methods-rms}
+\end{equation}
+The raw scale factor for every feature in group~$G$ is
+\begin{equation}
+  s_{i,\text{raw}}^{(3)}
+  \;=\;
+  \frac{1}{\mathrm{RMS}_{G(i)} + \epsilon_{\text{RMS}}}.
+\end{equation}
+A subsequent calibration, the \emph{q-anchor}, rescales the entire raw scale vector by a single multiplicative constant chosen so that the mean q-scale equals a target value $q^{\ast} = 2$:
+\begin{equation}
+  \bar{s}_{q,\text{raw}}
+  \;=\;
+  \frac{1}{|G_q|}\sum_{j\in G_q} s_{j,\text{raw}}^{(3)},
+  \qquad
+  s_i^{(3)}
+  \;=\;
+  s_{i,\text{raw}}^{(3)}\,
+  \frac{q^{\ast}}{\bar{s}_{q,\text{raw}}}.
+  \label{eq:methods-qanchor}
+\end{equation}
+
+The trained VAE itself provides information about how well each group is reconstructed, in the form of its empirical residual statistics. A model-aware aggregation should down-weight groups that the VAE reconstructs poorly and trust groups that it reconstructs well. The inverse-RMS scale realises this idea at the group level; per-group estimates are preferred over per-feature estimates because the latter inherit feature-level statistical noise into the cost.
+
+The q-anchor is a numerical calibration step that preserves the relative ratios between feature groups while controlling the absolute gradient scale introduced by the VAE term under the fixed outer weight $w_{\text{VAE}}$. The value $q^{\ast} = 2$ was selected empirically because it produced stable convergence in the tested OCP runs; a full sensitivity analysis is not claimed here. The per-group RMS values are computed offline, on the same 80\%-training split used during VAE training, and stored alongside the checkpoint.
+
+% [Algorithm: offline inverse-RMS weight computation + q-anchor.]
+
+\subsubsection{Strategy M4: per-feature inverse standard deviation}
+\label{sec:methods-m4}
+
+Each feature receives an individual scale factor proportional to the inverse of its training-set standard deviation:
+\begin{equation}
+  s_i^{(4)}
+  \;=\;
+  \frac{1}{\sigma_i + \epsilon_\sigma}.
+\end{equation}
+Group-level weightings such as M2 and M3 ignore the variability between features within the same group (e.g.\ ankle joints have a different typical excursion than hip joints during gait). M4 increases the granularity to the individual feature level by reusing the per-feature standard deviation already stored in the \texttt{StandardScaler}. No per-feature anchoring is applied because at this granularity a single anchor feature would be ambiguous. The per-feature granularity comes at the price of a wider spread of scale factors than in M2 or M3, particularly for features with small empirical standard deviation, which can increase numerical sensitivity.
+
+\subsubsection{Strategy M5: heteroscedastic NLL with state-dependent precision}
+\label{sec:methods-m5}
+
+Strategy M5 uses the NLL variant, in which the decoder produces a learned, state-dependent log-variance $\log\sigma_\theta^{2}(\mathbf{z})$ in addition to the reconstruction mean. Define the clipped log-variance
+\begin{equation}
+  \bar{\ell}_{\theta,i}(\mathbf{z}_k)
+  \;=\;
+  \operatorname{clip}\!\bigl(
+    \log\sigma_{\theta,i}^{2}(\mathbf{z}_k),\,\ell_{\min},\,\ell_{\max}
+  \bigr),
+\end{equation}
+with $[\ell_{\min},\ell_{\max}] = [-7,\,7]$, and the corresponding precision
+\begin{equation}
+  \lambda_{\theta,i}(\mathbf{z}_k)
+  \;=\;
+  \exp\!\bigl(-\bar{\ell}_{\theta,i}(\mathbf{z}_k)\bigr).
+\end{equation}
+The intended cost is the standard heteroscedastic Gaussian negative log-likelihood,
+\begin{equation}
+  \ell_{\text{VAE},k}^{(5)}
+  =
+  \frac{1}{D}\sum_{i=1}^{D}\frac{1}{2}\!\left[
+    \bar{\ell}_{\theta,i}(\mathbf{z}_k)
+    + \lambda_{\theta,i}(\mathbf{z}_k)\,r_{k,i}^{\,2}
+  \right].
+  \label{eq:methods-m5}
+\end{equation}
+Strategies M1--M4 assign every feature a fixed scale that does not depend on the candidate OCP state. The decoder of the NLL variant, in contrast, predicts a per-feature variance as a function of the latent code and therefore as a function of the input, providing a \emph{learned, state-dependent} reconstruction uncertainty. Features with smaller predicted variance receive larger precision-weighted residual penalties, while features with larger predicted variance contribute less through the quadratic term. This interpretation depends on the calibration of the NLL model and is therefore used as a practical weighting mechanism rather than as a guaranteed probabilistic truth.
+
+Although the NLL decoder provides a learned state-dependent weighting, the resulting cost is not automatically well conditioned for use inside an OCP. In particular, the predicted variances may be poorly calibrated or shrink excessively in heteroscedastic Gaussian decoders \cite{seitzer2022pitfalls,detlefsen2019reliable}, which can make the corresponding precision-weighted residuals badly scaled. Therefore, before using the learned NLL inside IPOPT, additional stabilisations are required to prevent the cost and its gradients from becoming numerically ill-conditioned.
+
+\paragraph{Stabilisations.}
+Three modifications are applied in the OCP wrapper to make the NLL numerically usable inside IPOPT.
+\begin{enumerate}
+  \item \emph{Inference-time clamp.} The clamp interval
+    $[\ell_{\min},\,\ell_{\max}] = [-7,\,7]$ is used at both training
+    and OCP-time inference, so that the decoder is queried in the
+    regime it was trained on. The failure-analysis pipeline additionally
+    evaluated narrower and wider clamp intervals for diagnostic purposes
+    only; the corresponding decomposition of the cost is reported in
+    the Results chapter.
+  \item \emph{Detach the log-variance from autograd.} The clamped
+    log-variance is detached before the backward pass. This leaves the
+    forward value of the clamped NLL unchanged but removes the derivative
+    terms that flow through $\partial\sigma_\theta^{2}/\partial\mathbf{x}$.
+    Because tiny predicted variances can affect
+    the OCP in both two problematic ways: they strongly amplify the
+    precision-weighted residual, and their log-variance term can reduce
+    the cost value even when this reduction is not meaningful for the
+    control objective. By detaching the log-variance, the OCP still uses
+    the learned variance as a forward weighting, but the solver is
+    prevented from following gradients that exploit changes in the
+    predicted variance itself. The reconstruction-mean Jacobian
+    $\partial\boldsymbol{\mu}_\theta/\partial\mathbf{x}$ remains
+    differentiable, so the OCP still receives the main VAE contribution
+    through the residual term.
+  \item \emph{q-anchor on the precision vector.} Different NLL
+    VAE variants, one per input configuration, can learn different absolute
+    precision scales, which would make the NLL cost have different
+    magnitudes across input configurations. As a practical
+    normalisation, the entir precision vector
+    $p_i=1/\sigma_{\theta,i}^{2}$ is normalised at every forward pass by the
+    median precision of the q-features. After this normalisation, the median
+    q-precision equals 1, and all other feature weights are measured
+    relative to the q-features. Thus, the OCP uses the decoder variance only
+    as a relative, state-dependent weighting, rather than trusting its
+    absolute magnitude. This is the same calibration idea as the q-anchor in M3, applied to
+    a state-dependent precision rather than to an offline-computed
+    scale vector.
+\end{enumerate}
+
+\paragraph{Baseline calibration (explored and abandoned).}
+As a methodological extension, the wrapper was extended to compute a reference NLL value $c_{\text{ref}}$ at initialisation by averaging the per-element NLL over $N_{\text{ref}} = 256$ standard-normal samples in standardised space,
+\begin{equation}
+  c_{\text{ref}}
+  =
+  \frac{1}{N_{\text{ref}} D}
+  \sum_{n=1}^{N_{\text{ref}}}\sum_{i=1}^{D}
+    \frac{1}{2}\!\left[
+      \bar{\ell}_{\theta,i}(\mathbf{z}^{(n)})
+      + \lambda_{\theta,i}(\mathbf{z}^{(n)})\,
+        \bigl(\tilde{x}_i^{(n)}-\mu_{\theta,i}(\mathbf{z}^{(n)})\bigr)^{2}
+      + \log(2\pi)
+    \right].
+  \label{eq:methods-cref}
+\end{equation}
+The intended use of $c_{\text{ref}}$ was to subtract a constant offset from the per-node OCP cost, so that the fixed outer weight $w_{\text{VAE}}$ would have a comparable meaning across NLL VAE variants with different absolute baselines. Two observations motivated abandoning this calibration in the final reported runs. First, the subtraction can produce negative per-node cost values when an in-distribution OCP state has a lower NLL than the random-sample reference, which is undesirable for the OCP objective. Second, because $c_{\text{ref}}$ is independent of the OCP state, subtracting it shifts the absolute objective value but does not change the local gradient, so the calibration cannot influence the OCP optimum. The reference value is retained as an initialisation-time diagnostic but is not subtracted from the cost in the final implementation.
+
+% ---------------------------------------------------------------------
+\section{Simulation procedure}
+\label{sec:methods-sim}
+
+\subsection{Coupling of the VAE prior to the OCP}
+
+After training, the VAE is used as a soft prior inside the predictive gait OCP. At each collocation node \(k\), a biomechanical input vector \(x_k\) is extracted from the current OCP variables. The exact content of \(x_k\) depends on the model type in Table~\ref{tab:vae_input_spaces}. For example, in the \(q\) model, \(x_k\) contains only the 27 non-pelvis joint angles, whereas in the \((q,\dot{q},M)\) model, it contains joint angles, joint velocities, and joint moments. The vector \(x_k\) is normalized using the training-set statistics from Equation~\eqref{eq:standardization}, passed through the trained VAE, and compared with its reconstruction. The per-node VAE cost $\ell_{\text{VAE},k}^{(i)}$ for strategy $i \in \{1,2,3,4,5\}$ is defined in Section~\ref{sec:methods-strategies} above.
+
+The total VAE cost over the half gait cycle is then
+\begin{equation}
+    J_{\text{VAE}} = \frac{1}{N}\sum_{k=1}^{N} \ell_{\text{VAE},k}.
+    \label{eq:vae_ocp_cost}
+\end{equation}
+
+The full objective of the predictive simulation with the learned prior is
+\begin{equation}
+    J = J_{\text{effort}} + w_{\text{VAE}}J_{\text{VAE}},
+    \label{eq:full_ocp_with_vae}
+\end{equation}
+where \(J_{\text{effort}}\) is the original effort objective defined in Equation~\eqref{eq:effort_objective}, \(J_{\text{VAE}}\) is the learned-prior cost, and \(w_{\text{VAE}}\) controls the strength of the prior. In the reported simulations, \(w_{\text{VAE}}=10^3\). This value is treated as an experimental parameter because it determines the balance between the original physics-based objective and the learned plausibility term. A very small value would make the prior ineffective, while a very large value could over-constrain the motion and reduce the predictive character of the simulation.
+
+The prior is introduced as an objective term rather than as a hard constraint. This is important because the reconstruction error is not a binary indicator of feasibility. It is a continuous measure of how well a candidate state agrees with the learned data distribution. A hard threshold would require an arbitrary cut-off and could exclude states that are necessary for satisfying the task. A soft cost allows the optimizer to trade off learned plausibility against effort minimization, dynamics, contact constraints, and speed requirements.
+
+During simulation, deterministic inference is used. Instead of sampling a random latent vector from Equation~\eqref{eq:reparameterization}, the latent mean \(\mu_\phi(\tilde{x}_k)\) is passed to the decoder. This avoids stochastic variation inside the OCP objective and makes the reconstruction error differentiable and reproducible for the optimizer.
+
+The joint moments computed by \texttt{getJointmoments} are normalised by $1/(m g h)$ before being passed to the VAE, so that they match the moment normalisation used during training~\eqref{eq:methods-norm}. The values used by the callback are $m = \SI{65.9}{\kilo\gram}$ and $h = \SI{1.83}{\meter}$. These constants correspond to the default reference anthropometry of the \texttt{gait3d} model and are fixed for all reported simulations; they were chosen as a reasonable, dataset-consistent reference rather than tuned per run.
+
+\subsection{Simulation Experiments}
+\label{sec:simulation_setup}
+
+The learned priors are evaluated in predictive walking and running simulations. The simulation without prior objective  is used as the baseline, and all VAE-based simulations use the same musculoskeletal model, contact formulation, collocation structure, effort terms, and task definitions as the baseline. This controlled setup is necessary so that changes in the generated gait can be attributed to the learned prior rather than to changes in the surrounding OCP.
+
+The walking task prescribes a mean forward speed of approximately \(1.3\,\text{m/s}\), and the running task prescribes a mean forward speed of approximately \(2.7\,\text{m/s}\). Both tasks are solved over one half gait cycle with \(N=50\) collocation nodes and reconstructed to a full cycle using left--right symmetry. For each task, the baseline simulation is compared with VAE-prior simulations trained from the input configurations in Table~\ref{tab:vae_input_spaces}. Selected priors are then examined for robustness across movement conditions, such as different speeds or repeated simulation runs, if available.
+
+\section{Evaluation metrics}
+\label{sec:methods-eval}
+
+\subsection{Reference datasets}
+
+The simulated gait trajectories are evaluated against reference data for walking and running. Walking kinematics and kinetics are compared with reference walking curves from Winter~\cite{winter2009}. Running kinematics are compared with the running dataset of Fukuchi et al.~\cite{fukuchi2017}. In addition, simulations from Falisse et al.~\cite{falisse2019} are used as a predictive-simulation reference. The experimental references indicate how closely the generated motion matches measured human movement, while the Falisse reference provides a comparison against another predictive modelling approach without the learned prior.
+
+The primary kinematic variables are hip flexion, knee flexion, and ankle flexion. These joints are selected because they are central to sagittal-plane gait mechanics and are consistently available across the reference datasets. Ground-reaction-force components are evaluated when reference data are available. The evaluation combines numerical metrics with visual inspection of the predicted movement because a gait simulation may obtain a favourable numerical score while still showing unrealistic posture, foot contact, or coordination.
+
+Before computing some curve-shape metrics, the simulated curve was allowed to shift slightly forward or backward along the gait cycle to better match the reference curve. An FFT-based circular cross-correlation is computed between the simulated hip-flexion curve and the reference hip-flexion curve, and the resulting phase shift is applied to all joints simultaneously. Aligning all joints with a single hip-derived shift preserves the inter-joint timing relationships of the simulated gait. Two curves may have very similar shapes but reach their peaks at slightly different times; a direct point-by-point comparison would then give a large error even though the overall movement pattern is similar. The shift is chosen as the lag that maximises the cross-correlation. Metrics computed after this alignment describe curve-shape agreement after correcting for timing differences and should not be interpreted as the original unshifted prediction error. Figure~\ref{fig:fft_alignment} illustrates the three-step procedure.
+
+\begin{figure}[tb]
+  \centering
+  \includegraphics[width=0.97\linewidth]{Bilder/fft_alignment.png}
+  \caption{FFT-based phase alignment using circular cross-correlation. Based on standard discrete-time signal-processing theory~\cite{oppenheim2010}; schematic created with ChatGPT~(GPT-4o).}
+  \label{fig:fft_alignment}
+\end{figure}
+
+\subsection{Metrics}
+\label{sec:methods-metrics}
+
+Four metric families are reported per joint:
+\begin{align}
+  \mathrm{MAE}_{\text{aligned}}
+    &= \frac{1}{T}\sum_t \bigl| x^{\text{aligned}}_{\text{sim}}(t)
+       - x_{\text{ref}}(t)\bigr|, \\
+  R_{\text{aligned}}
+    &= \operatorname{Pearson}\!\bigl(
+       x^{\text{aligned}}_{\text{sim}},\,x_{\text{ref}}\bigr), \\
+  \mathrm{RMSE}_{\text{unaligned}}
+    &= \sqrt{\frac{1}{T}\sum_t
+       \bigl(x_{\text{sim}}(t)-x_{\text{ref}}(t)\bigr)^{2}}, \\
+  \Delta_{\text{noVAE}}
+    &= \mathrm{MAE}_{\text{noVAE}} - \mathrm{MAE}_{\text{VAE}}.
+\end{align}
+The aligned MAE and the aligned Pearson coefficient are computed after the FFT-based phase alignment. Because alignment selects the phase shift that minimises the residual, the aligned metrics are upward-biased estimates of agreement. The unaligned RMSE is reported alongside so that timing errors are not concealed.
+
+A scalar joint-score is defined as the mean of the aligned MAEs across the running and walking tasks,
+\begin{equation}
+  \mathrm{JointScore}
+  =
+  \tfrac{1}{2}\bigl(
+    \mathrm{MAE}^{\text{aligned}}_{\text{run}}
+    + \mathrm{MAE}^{\text{aligned}}_{\text{walk}}
+  \bigr),
+\end{equation}
+and is used only as a summary ranking. All numerical metric values are reported in the Results chapter.
+
+\subsection{Failure-analysis pipeline}
+\label{sec:methods-failure}
+
+For OCP runs that exit with a non-converged status (typically \emph{Restoration Failed} or \emph{Maximum Iterations Exceeded}), a diagnostic pipeline is invoked. The per-node VAE inputs and the per-node decoder outputs are dumped from MATLAB. A Python post-processor splits the per-node NLL into the Mahalanobis term and the log-determinant term and evaluates both under several log-variance clamp ranges. Group-level residual breakdowns are produced from the same dump. The findings of the failure analysis are reported in the Results chapter.
+
+A non-converged run is treated as \emph{extractable} if IPOPT returns a primal solution point with no \texttt{NaN} entries, so that kinematic and GRF metrics can be computed. No additional feasibility screening was applied: dynamic defect residuals, foot--ground penetration, periodicity mismatch at the gait-cycle boundary, variable-bound violations, and objective-value stability were not checked for non-converged iterates. Metrics derived from such trajectories are therefore indicative only and are marked with~$*$ throughout the Results chapter.
+

@@ -1,0 +1,69 @@
+{
+    "runs": [
+        {
+            "nDimVae": 27,
+            "useVAE": true,
+            "vaemodel_folder": "model_nll",
+            "modeltype": "q",
+            "enabled": true,
+            "pymodule": "vaemodel_nll"
+        },
+        {
+            "nDimVae": 29,
+            "useVAE": true,
+            "vaemodel_folder": "model_nll",
+            "modeltype": "q_M_ankle",
+            "enabled": true,
+            "pymodule": "vaemodel_nll"
+        },
+        {
+            "nDimVae": 31,
+            "useVAE": true,
+            "vaemodel_folder": "model_nll",
+            "modeltype": "F",
+            "enabled": false,
+            "pymodule": "vaemodel_nll"
+        },
+        {
+            "nDimVae": 54,
+            "useVAE": true,
+            "vaemodel_folder": "model_nll",
+            "modeltype": "q_qdot",
+            "enabled": false,
+            "pymodule": "vaemodel_nll"
+        },
+        {
+            "nDimVae": 54,
+            "useVAE": true,
+            "vaemodel_folder": "model_nll",
+            "modeltype": "q_M",
+            "enabled": false,
+            "pymodule": "vaemodel_nll"
+        },
+        {
+            "nDimVae": 56,
+            "useVAE": true,
+            "vaemodel_folder": "model_nll",
+            "modeltype": "q_qdot_M_ankle",
+            "enabled": false,
+            "pymodule": "vaemodel_nll"
+        },
+        {
+            "nDimVae": 58,
+            "useVAE": true,
+            "vaemodel_folder": "model_nll",
+            "modeltype": "q_dot_F",
+            "enabled": false,
+            "pymodule": "vaemodel_nll"
+        },
+        {
+            "nDimVae": 81,
+            "useVAE": true,
+            "vaemodel_folder": "model_nll",
+            "modeltype": "q_qdot_M",
+            "enabled": true,
+            "pymodule": "vaemodel_nll"
+        }
+    ]
+}
+

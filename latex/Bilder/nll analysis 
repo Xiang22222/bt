@@ -1,0 +1,199 @@
+Below is a report-style write-up you can adapt for your thesis/paper. I assume **OCP = optimal control problem**.
+
+---
+
+# Report: Why VAE Gaussian NLL + KL Training Can Become Unstable When Reused as an OCP Cost
+
+## 1. Context
+
+The model is trained as a probabilistic autoencoder / VAE. The decoder predicts both a reconstruction mean and a variance:
+
+p_\theta(x\mid z)=\mathcal N\left(\mu_\theta(z),\operatorname{diag}(\sigma^2_\theta(z))\right)
+
+The reconstruction loss is the Gaussian negative log-likelihood, and the total VAE objective adds a KL regularisation term:
+
+\mathcal L_{\mathrm{VAE}}=\mathbb E_{q_\phi(z\mid x)}\left[\mathcal L_{\mathrm{NLL}}(x,\mu_\theta(z),\sigma^2_\theta(z))\right]+\beta_{\mathrm{KL}}D_{\mathrm{KL}}\left(q_\phi(z\mid x)\Vert p(z)\right)
+
+This is theoretically reasonable for training: the NLL gives a probabilistic reconstruction error, while the KL term regularises the latent distribution. However, when the trained decoder NLL is reused directly as an additional term in an OCP objective, the resulting cost can become badly scaled, negative, extremely large, or numerically ill-conditioned.
+
+The Gaussian NLL has the form:
+
+\mathcal L_{\mathrm{NLL}}=\frac12\sum_i\left[s_i+(x_i-\mu_i)^2e^{-s_i}+\log(2\pi)\right],\quad s_i=\log\sigma_i^2
+
+PyTorch’s `GaussianNLLLoss` documents the same structure: a log-variance term plus a squared residual divided by the variance; it also uses variance clamping for numerical stability and omits the constant term by default unless `full=True`. ([PyTorch Documentation][1])
+
+---
+
+## 2. Evidence from the first four references
+
+### Reference 1 — Seitzer et al., 2022: heteroscedastic NLL can give poor but stable solutions
+
+Seitzer et al. study neural networks that estimate both mean and variance by maximizing Gaussian log-likelihood. They explicitly identify “hazards” when log-likelihood is combined with gradient-based optimisation, and show that heteroscedastic NLL can lead to poor but stable parameter estimates. They also propose β-NLL to reduce this issue. ([OpenReview][2])
+
+This supports the claim that the decoder variance learned by NLL is not automatically a reliable control cost. The OCP optimizer can exploit the same weak points as the training optimizer: if the network predicts a large variance, the residual penalty becomes small; if it predicts a tiny variance, the residual penalty becomes extremely sharp. Therefore, the NLL landscape may be unsuitable as a direct smooth stage cost.
+
+**Relevance to your problem:**
+Your OCP does not just evaluate the trained model on fixed validation data. It actively searches over decision variables. That means it may push the system into regions where the learned variance is poorly calibrated, causing the NLL term to become either too small, too negative, or too large.
+
+---
+
+### Reference 2 — Skafte / Detlefsen et al., 2019: variance networks require special care
+
+Detlefsen, Jørgensen, and Hauberg focus specifically on reliable training of predictive variance networks. Their NeurIPS abstract states that estimating predictive variance with neural networks needs special methods, including robust gradients, unbiased variance-network updates, and post-hoc fitting heuristics. ([NeurIPS Proceedings][3])
+
+This supports the argument that variance prediction is not a trivial add-on to mean prediction. Even if the reconstruction mean is accurate, the predicted variance may be unreliable, especially outside the training distribution.
+
+**Relevance to your problem:**
+In an OCP, unreliable variance is dangerous because variance controls the scale of the residual term. A small predicted variance multiplies the squared error by (e^{-s}), which can create huge costs and gradients. A large predicted variance weakens the residual penalty and may make the OCP objective misleading.
+
+---
+
+### Reference 3 — Akrami et al., 2022: VAE mean-variance training can shrink variance
+
+Akrami et al. discuss VAEs with Gaussian decoders that estimate both mean and variance. They state that joint optimisation of mean and variance in VAEs leads to the known problem of variance shrinkage or underestimation. ([arXiv][4])
+
+This is very close to your setting. If the decoder variance shrinks too much, then the NLL becomes extremely sensitive to small reconstruction errors. This can explain why adding the NLL to the OCP sometimes makes the optimisation unstable or non-convergent.
+
+**Relevance to your problem:**
+When (\log\sigma^2) is clamped to ([-7,7]), the lower bound still corresponds to a very small variance:
+
+[
+\sigma^2=e^{-7}\approx 9.1\times 10^{-4}.
+]
+
+Then the residual term is multiplied by:
+
+[
+e^{7}\approx 1096.6.
+]
+
+So even a moderate reconstruction residual can create a very large OCP cost. If this is summed over many state dimensions and over the prediction horizon, the NLL term can easily dominate the physical control objective.
+
+---
+
+### Reference 4 — Mattei & Frellsen, 2018: Gaussian decoder likelihood can be unbounded
+
+Mattei and Frellsen show that many unconstrained deep latent variable models for continuous data have an unbounded likelihood function, and they connect this problematic behaviour to mode collapse. ([arXiv][5])
+
+This is important because a Gaussian decoder likelihood can become arbitrarily large when the decoder mean matches the data and the variance goes to zero. Since NLL is the negative log-likelihood, this means the NLL can become arbitrarily negative. Even if you clamp the log-variance, the NLL may still become negative when the residual is small and the variance is small.
+
+**Relevance to your problem:**
+This explains why seeing negative NLL values is not necessarily a coding bug. For continuous densities, likelihood values can exceed 1, so log-likelihood can be positive and NLL can be negative. The Stata statistical documentation gives the same explanation: for normal distributions with small standard deviation, density values can be greater than 1, giving positive log-likelihood values. ([The Stata Blog][6])
+
+---
+
+## 3. Why the NLL becomes negative
+
+If you omit the constant term, the per-dimension Gaussian NLL is:
+
+[
+\frac12\left[s_i+r_i^2e^{-s_i}\right],
+\quad r_i=x_i-\mu_i.
+]
+
+If the reconstruction residual is almost zero and (s_i=-7), then:
+
+[
+\mathcal L_i \approx \frac12(-7)=-3.5.
+]
+
+Even with the full constant term included:
+
+[
+\frac12(-7+\log(2\pi))\approx -2.58.
+]
+
+So negative NLL is expected when the model predicts very small variance and the reconstruction error is small. This is a property of continuous probability densities, not necessarily a mistake.
+
+---
+
+## 4. Why the NLL becomes too large
+
+The same formula also explains the opposite problem. If (s_i=-7) and the residual is not zero, then:
+
+[
+\frac12r_i^2e^7 \approx 548.3r_i^2.
+]
+
+Therefore, small errors are amplified strongly. If the OCP sums this over many dimensions and time steps, the total NLL can become very large. This can make the OCP badly scaled and prevent convergence.
+
+So the same learned variance can create two opposite behaviours:
+
+| Case                              | Cause                                    | Result in OCP                          |
+| --------------------------------- | ---------------------------------------- | -------------------------------------- |
+| Small residual + small variance   | log-variance term dominates              | NLL can become negative                |
+| Nonzero residual + small variance | inverse-variance residual term dominates | NLL becomes huge                       |
+| Large variance                    | residual penalty is weakened             | OCP may ignore reconstruction mismatch |
+| Out-of-distribution state         | variance may be uncalibrated             | unstable or misleading cost            |
+
+---
+
+## 5. Main interpretation for your model
+
+A good explanation for your observation is:
+
+> The VAE was trained with Gaussian reconstruction NLL plus KL divergence, which is appropriate as a probabilistic training objective. However, the learned heteroscedastic NLL is not guaranteed to be a well-scaled or well-conditioned optimisation cost when inserted into an OCP. Prior work shows that heteroscedastic Gaussian NLL can produce unreliable variance estimates, variance shrinkage, poor stable optima, and even likelihood blow-up. Therefore, when the OCP directly minimises this NLL, the optimiser may encounter negative costs when predicted variance is small and reconstruction error is near zero, or extremely large costs when the same small variance multiplies nonzero residuals. This explains why the OCP may fail to converge after adding the learned NLL term.
+
+---
+
+## 6. Recommended wording for your thesis
+
+You could write:
+
+> The decoder was trained using a Gaussian reconstruction negative log-likelihood together with the KL divergence term of the VAE objective. This provides a probabilistic reconstruction loss and allows the decoder to model heteroscedastic uncertainty. However, directly reusing this learned NLL as a penalty inside the OCP led to numerical difficulties. This behaviour is consistent with known issues in heteroscedastic Gaussian NLL training: the log-likelihood objective may produce poor but stable variance estimates, variance networks require careful training, and joint mean-variance optimisation in VAEs can lead to variance shrinkage or underestimation. Moreover, for continuous Gaussian decoders the likelihood may become unbounded when the predicted variance approaches zero, so the corresponding NLL can become negative for near-perfect reconstructions and extremely large for small nonzero residuals. Consequently, the learned NLL is not necessarily a well-scaled control cost, even if it is a valid training objective.
+
+---
+
+## 7. Practical fix you can mention
+
+A defensible solution is not to insert the raw NLL directly into the OCP. Instead, use one of these stabilized forms:
+
+[
+J_{\mathrm{OCP}} = J_{\mathrm{task}} + \lambda ,\operatorname{clip}(\mathcal L_{\mathrm{NLL}}, L_{\min}, L_{\max})
+]
+
+or use only the normalized residual part:
+
+[
+J_{\mathrm{rec}}=\sum_i \frac{(x_i-\mu_i)^2}{\operatorname{stopgrad}(\sigma_i^2)+\epsilon}
+]
+
+or replace the learned heteroscedastic NLL with a bounded anomaly score, percentile-normalized NLL, or validation-set z-score:
+
+[
+J_{\mathrm{anom}}=\lambda\frac{\mathcal L_{\mathrm{NLL}}-\mu_{\mathrm{val}}}{\sigma_{\mathrm{val}}+\epsilon}.
+]
+
+The key idea is: **NLL is a training likelihood objective, not automatically a safe OCP cost.**
+
+[1]: https://docs.pytorch.org/docs/2.12/generated/torch.nn.modules.loss.GaussianNLLLoss.html "GaussianNLLLoss — PyTorch 2.12 documentation"
+[2]: https://openreview.net/forum?id=aPOpXlnV1T "On the Pitfalls of Heteroscedastic Uncertainty Estimation with Probabilistic Neural Networks | OpenReview"
+[3]: https://proceedings.neurips.cc/paper/2019/hash/07211688a0869d995947a8fb11b215d6-Abstract.html "Reliable training and estimation of variance networks"
+[4]: https://arxiv.org/abs/2109.09374 "[2109.09374] Deep Quantile Regression for Uncertainty Estimation in Unsupervised and Supervised Lesion Detection"
+[5]: https://arxiv.org/abs/1802.04826 "[1802.04826] Leveraging the Exact Likelihood of Deep Latent Variable Models"
+[6]: https://blog.stata.com/2011/02/16/positive-log-likelihood-values-happen/ "Positive log-likelihood values happen - The Stata Blog"
+
+
+
+Your training log:
+
+Train Loss: -168.0879, Recon: -172.5702, KL: 4.4823
+Val Loss:    202.5586, Recon: 198.1009, KL: 4.4577
+
+means the problem is almost completely in the reconstruction NLL, not the KL term. The KL is almost the same for train and validation, about 4.48, but the reconstruction term changes from about −172.6 on training data to 198.1 on validation data.
+
+So I would say:
+
+This does not prove by itself that the parameters are “poor but stable” in exactly the same sense as Seitzer et al. However, it is very consistent with the known pathology of heteroscedastic Gaussian NLL: the model can obtain very low, even negative, NLL on the training set while producing badly scaled or poorly calibrated likelihood values on unseen data. This is exactly the kind of behaviour that makes the learned NLL dangerous when it is later inserted as an OCP cost.
+
+Seitzer et al. explicitly show that training a neural network to predict both mean and variance by Gaussian log-likelihood can lead to “very poor but stable parameter estimates,” and they identify the log-likelihood objective together with gradient-based optimisation as the cause. Detlefsen et al. also argue that predictive variance networks need special treatment for reliable variance estimation, rather than being treated as a simple extra decoder output. Akrami et al. discuss this issue specifically in the VAE setting and describe the variance shrinkage problem in VAEs with learned Gaussian decoder variance. Mattei and Frellsen show a related theoretical problem: for continuous Gaussian deep latent-variable models, unconstrained likelihoods can become unbounded.
+
+One important correction: your current explanation swaps the two effects. It should not say that σ
+2
+→∞ comes from the logσ
+2
+ term. The logσ
+2
+ term actually encourages smaller variance. The residual-over-variance term is what can make the model increase variance when the reconstruction error is large.
+
+Use this version instead:
