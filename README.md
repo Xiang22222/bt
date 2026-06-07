@@ -12,6 +12,9 @@ bt-xiang-wang/
 │   ├── Bilder/                   # Figures used in the thesis
 │   ├── asm_vorlage.tex           # Main LaTeX entry point
 │   └── ...                       # Chapter and section source files
+├── evaluation/
+│   ├── auto_evaluate.py          # Generates EvaluationResults.xlsx with metrics and plots
+│   └── *.mat                     # Reference data (Winter, Fukuchi, Falisse2019)
 ├── main/
 │   ├── src/
 │   │   ├── vaemodel.py               # M1 — baseline MSE-VAE, MATLAB interface
@@ -110,7 +113,15 @@ run_from_config
 
 Results are saved under `OCPresults/IntroductionExamples/<folder>__<pymodule>/<input_type>/`.
 
-### Step 5 — Generate evaluation figures
+### Step 5 — Evaluate results
+
+```bash
+python evaluation/auto_evaluate.py
+```
+
+This reads simulation outputs from `SimResult_Extraction/`, compares them against the bundled reference data (Winter, Fukuchi, Falisse2019), and writes `evaluation/eval_results/EvaluationResults.xlsx` with per-joint MAE, Pearson R, and GRF plots for all strategies and input configurations.
+
+### Step 6 — Generate thesis figures
 
 ```bash
 python main/scripts/generate_heatmap.py       # Joint Score heatmap (Figure 3.1)
