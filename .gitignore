@@ -1,0 +1,28 @@
+# LaTeX build artifacts
+latex/*.aux
+latex/*.bbl
+latex/*.blg
+latex/*.lof
+latex/*.log
+latex/*.lot
+latex/*.toc
+latex/*.pdf
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+.venv/
+
+# Model checkpoints and data
+result/
+*.pth
+*.pkl
+*.parquet
+
+# MATLAB
+*.asv
+
+# OS
+.DS_Store
